@@ -1,0 +1,141 @@
+//@version=6
+strategy('CUANTUM EMAEMA', overlay=true, default_qty_type=strategy.cash, default_qty_value = 100, initial_capital = 100000, pyramiding = 500,close_entries_rule = 'ANY')
+
+time_entry = input.time(1714496400000, 'time_entry')
+plotshape(time == time_entry, 'time entry', shape.labeldown, location.abovebar, color.white, text='Start', textcolor=color.black, size=size.normal, display=display.pane)
+
+ATR4H_percent = request.security(syminfo.tickerid, '240', ta.atr(14) / close * 100) / 6
+
+buy_strategy = input.bool(true,"buy_strategy")
+sell_strategy = input.bool(false,"sell_strategy")
+
+// === Trend Filter ===
+ema_tf = input.timeframe("15", "EMA Timeframe")
+ema13 = request.security(syminfo.tickerid, ema_tf, ta.ema(close, 13)[1], lookahead=barmerge.lookahead_on)
+ema21 = request.security(syminfo.tickerid, ema_tf, ta.ema(close, 21)[1], lookahead=barmerge.lookahead_on)
+trend_up = close > ema13 and close > ema21 and ema13 > ema21
+trend_down = close < ema13 and close < ema21 and ema13 < ema21
+
+plot(ema13, "EMA 13", color=color.yellow)
+plot(ema21, "EMA 21", color=color.purple)
+
+// === Flags & State ===
+var bool entry_buy = false
+var bool entry_sell = false
+var bool filled_buy = true
+var bool filled_sell = true
+
+var int buy_id = 1
+var int sell_id = 1
+var int current_buy_id = 1
+var int current_sell_id = 1
+var int crossed_bar = 0
+
+var float limit_entry_price = 0
+var float limit_entry_buy = 0
+var float limit_entry_sell = 0
+var float limit_exit_buy = 0
+var float limit_exit_sell = 0
+
+// === Initial Entry ===
+if buy_strategy == true
+    // Only check entry_buy flag for Long
+    if time > time_entry and entry_buy == false and trend_up
+        limit_entry_price := close
+        limit_entry_buy := close * (1 - ATR4H_percent / 100)
+        limit_entry_sell := close * (1 + ATR4H_percent / 100) // Used as Cancel Threshold
+        limit_exit_buy := close * (1 + ATR4H_percent / 100)
+        limit_exit_sell := close * (1 - ATR4H_percent / 100)
+
+        strategy.entry('entry_buy_' + str.tostring(buy_id), strategy.long, limit=limit_entry_buy)
+        strategy.exit('TP_buy_' + str.tostring(buy_id), from_entry='entry_buy_' + str.tostring(buy_id), limit=limit_entry_price)
+
+        entry_buy := true
+        filled_buy := false
+        filled_sell := false // Used as "Cancelled" flag
+
+    // === Entry filled condition (Price Hit Lower Band) ===
+    if  time > time_entry and ta.crossunder(low,limit_entry_buy) and entry_buy and (not filled_buy)
+        filled_buy := true
+        crossed_bar := bar_index
+        buy_id += 1
+
+    // === Cancel Condition (Price Hit Upper Band / Run Away OR Trend Reversal) ===
+    trend_reversed_buy = ema13 < ema21
+    if  time > time_entry and (ta.crossover(high,limit_entry_sell) or trend_reversed_buy) and entry_buy and (not filled_sell)
+        filled_sell := true // Mark as "Cancel"
+        crossed_bar := bar_index
+
+    // === Cancel remaining pending order next bar ===
+    if bar_index - crossed_bar == 1 and entry_buy and filled_sell
+        strategy.cancel('entry_buy_' + str.tostring(buy_id)) // Cancel current buy
+        
+    // === Reset State next bar ===
+    if bar_index - crossed_bar == 2 and entry_buy
+        entry_buy := false
+        // If run away (filled_sell), we are done.
+        // If filled (filled_buy), we are in trade. logic resets entry flag so we can look for next setup?
+        // But original logic seemed to reset entry flag.
+
+if sell_strategy == true
+    // Only check entry_sell flag for Short
+    if time > time_entry and entry_sell == false and trend_down
+        limit_entry_price := close
+        limit_entry_buy := close * (1 - ATR4H_percent / 100) // Used as Cancel Threshold
+        limit_entry_sell := close * (1 + ATR4H_percent / 100)
+        limit_exit_buy := close * (1 + ATR4H_percent / 100)
+        limit_exit_sell := close * (1 - ATR4H_percent / 100)
+
+        strategy.entry('entry_sell_' + str.tostring(sell_id), strategy.short, limit=limit_entry_sell)
+        strategy.exit('TP_sell_' + str.tostring(sell_id), from_entry='entry_sell_' + str.tostring(sell_id), limit=limit_entry_price)
+
+        entry_sell := true
+        filled_sell := false
+        filled_buy := false // Used as "Cancelled" flag
+
+    // === Entry filled condition (Price Hit Upper Band) ===
+    if  time > time_entry and ta.crossover(high,limit_entry_sell) and entry_sell and (not filled_sell)
+        filled_sell := true
+        crossed_bar := bar_index
+        sell_id += 1
+
+    // === Cancel Condition (Price Hit Lower Band / Run Away OR Trend Reversal) ===
+    trend_reversed_sell = ema13 > ema21
+    if  time > time_entry and (ta.crossunder(low,limit_entry_buy) or trend_reversed_sell) and entry_sell and (not filled_buy)
+        filled_buy := true // Mark as "Cancel"
+        crossed_bar := bar_index
+
+    // === Cancel remaining pending order next bar ===
+    if bar_index - crossed_bar == 1 and entry_sell and filled_buy
+        strategy.cancel('entry_sell_' + str.tostring(sell_id))
+
+    // === Reset State next bar ===
+    if bar_index - crossed_bar == 2 and entry_sell
+        entry_sell := false
+
+
+// === Plotting
+plot(ATR4H_percent, 'ATR4H percent', display=display.data_window)
+// plot(crossed_bar, 'crossed_bar', display=display.data_window)
+
+plot(time > time_entry ? limit_entry_price : na, 'entry price',color.white)
+plot(time > time_entry ? limit_entry_buy : na, 'limit top',color.green)
+plot(time > time_entry ? limit_entry_sell : na, 'limit bottom',color.red)
+
+plot(buy_id, 'buy_id', display=display.data_window)
+plot(sell_id, 'sell_id', display=display.data_window)
+
+plotshape(time > time_entry and ta.crossover(high,limit_entry_sell) and (entry_buy or entry_sell), "cross_top", shape.triangledown, location.abovebar, color=color.red)
+plotshape(time > time_entry and ta.crossunder(low,limit_entry_buy) and (entry_buy or entry_sell), "cross_btm", shape.triangleup, location.belowbar, color=color.green)
+plotshape(time > time_entry and entry_buy and not entry_buy[1], "Buy Entry", style=shape.labelup, location=location.belowbar, color=color.green, text="Buy", textcolor=color.white, size=size.tiny)
+plotshape(time > time_entry and entry_sell and not entry_sell[1], "Sell Entry", style=shape.labeldown, location=location.abovebar, color=color.red, text="Sell", textcolor=color.white, size=size.tiny)
+
+// Cancel Labels
+cancel_buy_cond = bar_index[1] - crossed_bar[1] == 1 and entry_buy[1] and filled_sell[1]
+cancel_sell_cond = bar_index[1] - crossed_bar[1] == 1 and entry_sell[1] and filled_buy[1]
+plotshape(cancel_buy_cond, title="Cancel Buy", style=shape.labeldown, location=location.abovebar, color=color.orange, text="Cancel\nBuy", textcolor=color.white, size=size.tiny)
+plotshape(cancel_sell_cond, title="Cancel Sell", style=shape.labelup, location=location.belowbar, color=color.orange, text="Cancel\nSell", textcolor=color.white, size=size.tiny)
+
+plotshape(entry_buy, "entry_buy", display=display.data_window, color=color.green)
+plotshape(entry_buy, "entry_buy", display=display.data_window, color=color.green)
+plotshape(entry_sell, "entry_sell", display=display.data_window, color=color.red)

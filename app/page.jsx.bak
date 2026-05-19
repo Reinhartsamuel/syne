@@ -1,0 +1,435 @@
+"use client";
+
+import Accordion from "../src/components/ui/Accordion";
+
+export default function Page() {
+  return (
+    <>
+      {/* HERO SECTION */}
+      <section className="flex overflow-hidden relative flex-col justify-center min-h-screen bg-general">
+        {/* Web3 Background Elements */}
+        <div className="overflow-hidden absolute top-0 left-0 w-full h-full pointer-events-none">
+           <div className="absolute top-[-10%] left-[20%] w-[500px] h-[500px] bg-[#B6F26F] opacity-[0.15] blur-[150px] rounded-full mix-blend-screen animate-pulse duration-3000"></div>
+           <div className="absolute bottom-[-10%] right-[10%] w-[400px] h-[400px] bg-[#0F493D] opacity-[0.2] blur-[120px] rounded-full mix-blend-screen"></div>
+           {/* Grid Pattern Overlay */}
+           <div className="absolute inset-0 bg-grid-pattern opacity-[0.03] bg-repeat"></div>
+        </div>
+
+        <div className="container mx-auto px-4 py-20 relative z-[2] text-center text-white">
+          <div className="inline-block px-4 py-1.5 rounded-full border border-[#B6F26F]/30 bg-[#B6F26F]/5 text-[#B6F26F] text-xs font-bold tracking-widest uppercase mb-8 backdrop-blur-sm shadow-[0_0_15px_rgba(182,242,111,0.2)]">
+            Next-Gen Algo Trading
+          </div>
+          
+          <h1 className="mx-auto mb-8 max-w-5xl text-5xl font-bold tracking-tight leading-tight md:text-7xl">
+            Automate the <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#fff] via-[#B6F26F] to-[#fff] animate-gradient-x">Edge</span> <br />
+            <span className="block mt-2 text-4xl font-light text-gray-400 md:text-6xl">[Trader-Built Strategies]</span>
+          </h1>
+          
+          <div className="mx-auto mb-12 w-full max-w-3xl">
+            <p className="text-lg font-light leading-relaxed text-gray-300 md:text-xl">
+              CUANTUM is a personal <span className="font-medium text-white">algo-risk management protocol</span> for pro traders.
+              Connect exchanges, deploy strategies, and monitor real-time execution.
+            </p>
+          </div>
+          
+          <div className="flex flex-col gap-6 justify-center mb-20 sm:flex-row">
+            <a href="/register" className="btn-primary shadow-[0_0_20px_rgba(182,242,111,0.4)] hover:shadow-[0_0_30px_rgba(182,242,111,0.6)] transition-all duration-300 transform hover:-translate-y-1">
+              Start Trading
+            </a>
+            <a href="/login" className="px-8 py-3.5 rounded-full border border-white/10 bg-white/5 backdrop-blur-md hover:bg-white/10 hover:border-[#B6F26F]/50 transition-all duration-300 text-white font-semibold min-w-[180px] shadow-lg">
+              Connect Exchange
+            </a>
+          </div>
+
+          {/* Hero Image with Glass Effect Container */}
+          <div className="w-full max-w-6xl mx-auto p-2 rounded-[2rem] bg-gradient-to-b from-white/10 to-transparent backdrop-blur-sm border border-white/5">
+            <div className="w-full bg-[#0b1210] border border-[#2A3F35] rounded-[1.8rem] aspect-[16/9] shadow-2xl relative overflow-hidden group">
+               <div className="absolute inset-0 bg-gradient-to-tr from-[#B6F26F]/5 to-transparent z-10 pointer-events-none"></div>
+               <img 
+                 src="/images/img-home-dark.jpg" 
+                 alt="Cuantum Dashboard" 
+                 className="object-cover w-full h-full opacity-90 transition duration-1000 ease-out group-hover:opacity-100 group-hover:scale-105"
+               />
+               <div className="absolute inset-0 bg-gradient-to-t from-[#0b1210] via-transparent to-transparent opacity-80"></div>
+            </div>
+          </div>
+
+          {/* 3 Feature Cards with Glassmorphism */}
+          <div className="grid md:grid-cols-3 gap-6 max-w-5xl mx-auto mt-[-80px] relative z-20 px-4">
+            <div className="bg-[#15211A]/80 backdrop-blur-xl border border-white/5 p-8 rounded-2xl text-center hover:border-[#B6F26F]/50 transition duration-500 hover:shadow-[0_10px_40px_-10px_rgba(182,242,111,0.15)] group hover:-translate-y-2">
+              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-[#B6F26F]/10 flex items-center justify-center group-hover:bg-[#B6F26F] transition-all duration-500">
+                <svg className="w-6 h-6 text-[#B6F26F] group-hover:text-[#15211A]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+              </div>
+              <h3 className="text-xl font-bold mb-2 text-white group-hover:text-[#B6F26F] transition">Trader-Built<br/>Strategy Library</h3>
+              <p className="text-sm text-gray-400">Real logic, real market fits. Not marketing fluff.</p>
+            </div>
+            <div className="bg-[#15211A]/80 backdrop-blur-xl border border-white/5 p-8 rounded-2xl text-center hover:border-[#B6F26F]/50 transition duration-500 hover:shadow-[0_10px_40px_-10px_rgba(182,242,111,0.15)] group hover:-translate-y-2">
+              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-[#B6F26F]/10 flex items-center justify-center group-hover:bg-[#B6F26F] transition-all duration-500">
+                <svg className="w-6 h-6 text-[#B6F26F] group-hover:text-[#15211A]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+              </div>
+              <h3 className="text-xl font-bold mb-2 text-white group-hover:text-[#B6F26F] transition">Multi-Exchange</h3>
+              <p className="text-sm text-gray-400">Connect Binance, Bybit, OKX, Bitget from one place.</p>
+            </div>
+            <div className="bg-[#15211A]/80 backdrop-blur-xl border border-white/5 p-8 rounded-2xl text-center hover:border-[#B6F26F]/50 transition duration-500 hover:shadow-[0_10px_40px_-10px_rgba(182,242,111,0.15)] group hover:-translate-y-2">
+              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-[#B6F26F]/10 flex items-center justify-center group-hover:bg-[#B6F26F] transition-all duration-500">
+                <svg className="w-6 h-6 text-[#B6F26F] group-hover:text-[#15211A]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+              </div>
+              <h3 className="text-xl font-bold mb-2 text-white group-hover:text-[#B6F26F] transition">Full Transparency</h3>
+              <p className="text-sm text-gray-400">View TP rules, entry logic, and audit every trade.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ACCESS THE EDGE SECTION */}
+      <section className="bg-[#0D1412] py-24 text-white relative">
+        <div className="absolute right-0 top-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-[#B6F26F] opacity-[0.05] blur-[150px] rounded-full pointer-events-none"></div>
+        
+        <div className="container relative z-10 px-4 mx-auto max-w-6xl">
+          <div className="grid gap-16 items-center lg:grid-cols-2">
+            <div>
+              <div className="inline-block px-4 py-1 rounded-full border border-white/10 text-sm mb-6 bg-white/5 backdrop-blur-sm text-[#B6F26F]">
+                Trader-Built Strategy Library
+              </div>
+              <h2 className="mb-8 text-4xl font-bold leading-tight md:text-5xl">
+                Access the Edge — <br/>
+                Deploy <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#B6F26F] to-white">Trader-Built</span> <br/>
+                Strategies in Minutes
+              </h2>
+              <p className="mb-8 text-lg font-light leading-relaxed text-gray-400">
+                You don't need to reinvent the wheel. CUANTUM gives you a curated strategy library built by traders — 
+                then lets you run them on your own exchange accounts. You get the edge, the automation, 
+                and the freedom to validate everything.
+              </p>
+            </div>
+            <div className="flex flex-col gap-5">
+              <div className="bg-[#15211A]/60 backdrop-blur-md border border-white/5 p-6 rounded-2xl flex items-center justify-between hover:border-[#B6F26F] transition-all duration-300 cursor-pointer group shadow-lg hover:shadow-[0_0_20px_rgba(182,242,111,0.1)]">
+                <div className="flex gap-4 items-center">
+                  <div className="w-10 h-10 rounded-full bg-[#B6F26F]/20 flex items-center justify-center text-[#B6F26F] group-hover:bg-[#B6F26F] group-hover:text-black transition">1</div>
+                  <span className="text-xl font-bold transition group-hover:text-white">Choose Strategies</span>
+                </div>
+                <span className="text-[#B6F26F] text-sm opacity-80">from marketplace</span>
+              </div>
+              
+              <div className="bg-[#15211A]/60 backdrop-blur-md border border-white/5 p-6 rounded-2xl flex items-center justify-between hover:border-[#B6F26F] transition-all duration-300 cursor-pointer group shadow-lg hover:shadow-[0_0_20px_rgba(182,242,111,0.1)]">
+                <div className="flex gap-4 items-center">
+                   <div className="w-10 h-10 rounded-full bg-[#B6F26F]/20 flex items-center justify-center text-[#B6F26F] group-hover:bg-[#B6F26F] group-hover:text-black transition">2</div>
+                   <div className="block">
+                      <span className="block text-xl font-bold">Deploy to my Bots</span>
+                   </div>
+                </div>
+                <span className="text-sm text-gray-400">set risk config</span>
+              </div>
+
+              <div className="bg-[#15211A]/60 backdrop-blur-md border border-white/5 p-6 rounded-2xl flex items-center justify-between hover:border-[#B6F26F] transition-all duration-300 cursor-pointer group shadow-lg hover:shadow-[0_0_20px_rgba(182,242,111,0.1)]">
+                 <div className="flex gap-4 items-center">
+                  <div className="w-10 h-10 rounded-full bg-[#B6F26F]/20 flex items-center justify-center text-[#B6F26F] group-hover:bg-[#B6F26F] group-hover:text-black transition">3</div>
+                  <span className="text-xl font-bold transition group-hover:text-white">Audit Performance</span>
+                </div>
+                <span className="text-[#B6F26F] text-sm opacity-80">view logs</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* WHAT CUANTUM DOES SECTION */}
+      <section className="bg-[#0b1210] py-24 text-white border-t border-white/5 relative overflow-hidden">
+         {/* Background Elements */}
+         <div className="absolute inset-0 bg-grid-pattern opacity-[0.02] bg-repeat pointer-events-none"></div>
+         
+        <div className="container relative z-10 px-4 mx-auto max-w-6xl">
+          <div className="grid gap-12 items-stretch lg:grid-cols-2">
+            {/* Left Col */}
+            <div className="bg-[#15211A]/40 backdrop-blur-xl border border-white/5 rounded-3xl p-8 md:p-12 h-full hover:border-white/10 transition duration-500">
+              <h3 className="mb-10 text-3xl font-bold">What Cuantum Does</h3>
+              <div className="space-y-8">
+                <div className="group">
+                    <h4 className="font-bold text-lg mb-2 text-white group-hover:text-[#B6F26F] transition">Trader-Built Strategies</h4>
+                    <p className="text-sm leading-relaxed text-gray-400 transition group-hover:text-gray-300">Stop buying courses. Deploy real strategies created by verified communities.</p>
+                </div>
+                <div className="w-full h-[1px] bg-gradient-to-r from-white/10 to-transparent"></div>
+                
+                <div className="group">
+                    <h4 className="font-bold text-lg mb-2 text-white group-hover:text-[#B6F26F] transition">Personal Bot Deployment</h4>
+                    <p className="text-sm leading-relaxed text-gray-400 transition group-hover:text-gray-300">Turn that strategy into disciplined execution rules run consistently, without emotion.</p>
+                </div>
+                <div className="w-full h-[1px] bg-gradient-to-r from-white/10 to-transparent"></div>
+
+                <div className="group">
+                    <h4 className="font-bold text-lg mb-2 text-white group-hover:text-[#B6F26F] transition">Unified Exchange Management</h4>
+                    <p className="text-sm leading-relaxed text-gray-400 transition group-hover:text-gray-300">Connect and manage exchanges in one place — no tab-hopping.</p>
+                </div>
+                <div className="w-full h-[1px] bg-gradient-to-r from-white/10 to-transparent"></div>
+
+                <div className="group">
+                    <h4 className="font-bold text-lg mb-2 text-white group-hover:text-[#B6F26F] transition">Monitoring + Trade Forensics</h4>
+                    <p className="text-sm leading-relaxed text-gray-400 transition group-hover:text-gray-300">Every order is traceable: time, symbol, side, qty, price, status, tag, venue order ID.</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Col - Image */}
+            <div className="bg-[#15211A]/40 backdrop-blur-xl border border-white/5 rounded-3xl p-4 h-full flex items-center justify-center overflow-hidden relative group">
+               <div className="absolute inset-0 bg-gradient-to-br from-[#B6F26F]/10 to-transparent opacity-0 group-hover:opacity-100 transition duration-700"></div>
+               <img src="/images/img-service-1.jpg" alt="Cuantum Features" className="rounded-2xl w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-[1.02] transition duration-700" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ABOUT CUANTUM */}
+      <section className="relative py-24 text-white bg-general">
+        <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent to-transparent via-white/10"></div>
+        <div className="container relative z-10 px-4 mx-auto max-w-4xl text-center">
+            <div className="inline-block px-6 py-2 rounded-full border border-white/10 text-sm mb-8 bg-white/5 backdrop-blur-sm shadow-[0_0_15px_rgba(255,255,255,0.05)]">
+                Why Cuantum
+            </div>
+            <h2 className="mb-10 text-4xl font-bold tracking-tight md:text-5xl">About Cuantum</h2>
+            <p className="text-lg font-light leading-relaxed text-gray-300 md:text-xl">
+                Most platforms either sell subscriptions (you pay even when you lose) or hide the real mechanics behind a glossy UI. 
+                <br/><br/>
+                <span className="block relative my-8 text-2xl font-semibold text-white">
+                   <span className="absolute -inset-4 bg-[#B6F26F]/5 blur-xl rounded-full"></span>
+                   <span className="relative">Cuantum is built for traders who want two things: real strategy edge and clean execution visibility.</span>
+                </span>
+                <br/>
+                That’s why Cuantum combines a <span className="text-[#B6F26F]">trader-built strategy library</span> with a personal bot engine you run on your own exchange accounts 
+                — plus a full audit trail through your dashboard: Strategies → My Bots → Transactions → Balances. 
+                And the model stays aligned: <span className="text-white border-b border-[#B6F26F]/50">profit-sharing only when you profit.</span>
+            </p>
+        </div>
+      </section>
+
+      {/* BENEFITS SECTION */}
+      <section className="bg-[#0b1210] py-24 text-white relative">
+         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-[#15211A] to-[#0b1210] opacity-50"></div>
+        <div className="container relative z-10 px-4 mx-auto max-w-6xl">
+            <div className="mb-16 text-center">
+                <div className="inline-block px-6 py-2 rounded-full border border-white/10 text-sm mb-6 bg-white/5 backdrop-blur-sm text-[#B6F26F]">
+                    Unlock the Edge
+                </div>
+                <h2 className="text-4xl font-bold md:text-5xl">Benefits</h2>
+            </div>
+            
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                <div className="bg-[#15211A]/40 backdrop-blur-md border border-white/5 p-8 rounded-2xl text-center hover:border-[#B6F26F]/50 transition duration-300 group hover:bg-[#15211A]/60 hover:-translate-y-1 hover:shadow-[0_10px_30px_-10px_rgba(182,242,111,0.1)]">
+                    <div className="flex justify-center mb-6">
+                        <img src="/images/img-feature-1.png" alt="Icon" className="w-16 h-16 object-contain opacity-80 group-hover:opacity-100 transition duration-300 drop-shadow-[0_0_8px_rgba(182,242,111,0.3)]" />
+                    </div>
+                    <h3 className="text-xl font-bold mb-3 text-white group-hover:text-[#B6F26F] transition">Edge without<br/>code-writing</h3>
+                    <p className="text-sm text-gray-400">pick a trader-built strategy and deploy fast.</p>
+                </div>
+                <div className="bg-[#15211A]/40 backdrop-blur-md border border-white/5 p-8 rounded-2xl text-center hover:border-[#B6F26F]/50 transition duration-300 group hover:bg-[#15211A]/60 hover:-translate-y-1 hover:shadow-[0_10px_30px_-10px_rgba(182,242,111,0.1)]">
+                    <div className="flex justify-center mb-6">
+                        <img src="/images/img-feature-2.png" alt="Icon" className="w-16 h-16 object-contain opacity-80 group-hover:opacity-100 transition duration-300 drop-shadow-[0_0_8px_rgba(182,242,111,0.3)]" />
+                    </div>
+                    <h3 className="text-xl font-bold mb-3 text-white group-hover:text-[#B6F26F] transition">Cleaner execution</h3>
+                    <p className="text-sm text-gray-400">rules {">"} emotions.</p>
+                </div>
+                <div className="bg-[#15211A]/40 backdrop-blur-md border border-white/5 p-8 rounded-2xl text-center hover:border-[#B6F26F]/50 transition duration-300 group hover:bg-[#15211A]/60 hover:-translate-y-1 hover:shadow-[0_10px_30px_-10px_rgba(182,242,111,0.1)]">
+                    <div className="flex justify-center mb-6">
+                        <img src="/images/img-feature-3.png" alt="Icon" className="w-16 h-16 object-contain opacity-80 group-hover:opacity-100 transition duration-300 drop-shadow-[0_0_8px_rgba(182,242,111,0.3)]" />
+                    </div>
+                    <h3 className="text-xl font-bold mb-3 text-white group-hover:text-[#B6F26F] transition">Audit-grade<br/>review</h3>
+                    <p className="text-sm text-gray-400">full transaction logs to validate fills and behavior.</p>
+                </div>
+                <div className="bg-[#15211A]/40 backdrop-blur-md border border-white/5 p-8 rounded-2xl text-center hover:border-[#B6F26F]/50 transition duration-300 lg:col-span-1.5 lg:ml-auto group hover:bg-[#15211A]/60 hover:-translate-y-1 hover:shadow-[0_10px_30px_-10px_rgba(182,242,111,0.1)]">
+                    <div className="flex justify-center mb-6">
+                        <img src="/images/img-feature-4.png" alt="Icon" className="w-16 h-16 object-contain opacity-80 group-hover:opacity-100 transition duration-300 drop-shadow-[0_0_8px_rgba(182,242,111,0.3)]" />
+                    </div>
+                    <h3 className="text-xl font-bold mb-3 text-white group-hover:text-[#B6F26F] transition">No black-box<br/>claims</h3>
+                    <p className="text-sm text-gray-400">Verify the gen/loss before you burn real capital.</p>
+                </div>
+                <div className="bg-[#15211A]/40 backdrop-blur-md border border-white/5 p-8 rounded-2xl text-center hover:border-[#B6F26F]/50 transition duration-300 lg:col-span-1.5 lg:mr-auto group hover:bg-[#15211A]/60 hover:-translate-y-1 hover:shadow-[0_10px_30px_-10px_rgba(182,242,111,0.1)]">
+                    <div className="flex justify-center mb-6">
+                        <img src="/images/img-feature-5.png" alt="Icon" className="w-16 h-16 object-contain opacity-80 group-hover:opacity-100 transition duration-300 drop-shadow-[0_0_8px_rgba(182,242,111,0.3)]" />
+                    </div>
+                    <h3 className="text-xl font-bold mb-3 text-white group-hover:text-[#B6F26F] transition">Robust<br/>monetization</h3>
+                    <p className="text-sm text-gray-400">profit-sharing model.</p>
+                </div>
+            </div>
+        </div>
+      </section>
+
+      {/* MANAGE ALL EXCHANGES */}
+      <section className="overflow-hidden relative py-24 text-white bg-general">
+        <div className="absolute inset-0 bg-grid-pattern opacity-[0.02] bg-repeat pointer-events-none"></div>
+        <div className="container relative z-10 px-4 mx-auto text-center">
+            <h2 className="mb-6 text-4xl font-bold md:text-5xl">Manage All Your Exchanges</h2>
+            <p className="mb-20 text-lg text-gray-400">Connect once, manage everything in one place — bots, transactions, balances.</p>
+            
+            <div className="relative max-w-3xl mx-auto h-[450px] flex flex-col items-center justify-center">
+                {/* Glow behind center */}
+                <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-[#B6F26F] opacity-[0.1] blur-[80px] rounded-full pointer-events-none"></div>
+
+                {/* Top Nodes */}
+                <div className="flex relative z-10 gap-16 mb-20">
+                    <div className="w-20 h-20 rounded-full bg-[#15211A]/80 backdrop-blur-md border border-[#B6F26F]/20 flex items-center justify-center animate-pulse p-4 shadow-[0_0_20px_rgba(182,242,111,0.1)] hover:scale-110 transition duration-300">
+                         <img src="/images/logo-binance.png" alt="Binance" className="object-contain w-full h-full" />
+                    </div>
+                    <div className="w-20 h-20 rounded-full bg-[#15211A]/80 backdrop-blur-md border border-[#B6F26F]/20 flex items-center justify-center animate-pulse delay-75 p-4 shadow-[0_0_20px_rgba(182,242,111,0.1)] hover:scale-110 transition duration-300">
+                         <img src="/images/logo-bybit.png" alt="Bybit" className="object-contain w-full h-full" />
+                    </div>
+
+                </div>
+
+                {/* Center Node (Logo) */}
+                <div className="relative z-10 mb-20 scale-125">
+                     <div className="relative">
+                        <div className="absolute inset-0 bg-[#B6F26F] opacity-20 blur-xl rounded-full animate-pulse"></div>
+                        <img src="/images/logo-icon.png" alt="Cuantum" className="w-24 h-auto relative z-10 drop-shadow-[0_0_10px_rgba(182,242,111,0.5)]" />
+                     </div>
+                     <div className="text-2xl font-bold mt-4 text-transparent bg-clip-text bg-gradient-to-r from-white via-[#B6F26F] to-white">Cuantum</div>
+                </div>
+
+                {/* Bottom Nodes */}
+                <div className="flex relative z-10 gap-16">
+                    <div className="w-20 h-20 rounded-full bg-[#15211A]/80 backdrop-blur-md border border-[#B6F26F]/20 flex items-center justify-center p-4 shadow-[0_0_20px_rgba(182,242,111,0.1)] hover:scale-110 transition duration-300">
+                         <img src="/images/logo-bitget.png" alt="Bitget" className="object-contain w-full h-full" />
+                    </div>
+                    <div className="w-20 h-20 rounded-full bg-[#15211A]/80 backdrop-blur-md border border-[#B6F26F]/20 flex items-center justify-center animate-pulse delay-150 p-4 shadow-[0_0_20px_rgba(182,242,111,0.1)] hover:scale-110 transition duration-300">
+                         <img src="/images/logo-okx.png" alt="OKX" className="object-contain w-full h-full" />
+                    </div>
+                </div>
+
+                {/* Connecting Lines (CSS) */}
+                <div className="flex absolute inset-0 justify-center items-center opacity-40 pointer-events-none">
+                     <svg className="w-full h-full" viewBox="0 0 600 400" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M200 80 L300 200 L400 80" stroke="url(#paint0_linear)" strokeWidth="1.5" />
+                        <path d="M300 80 L300 200" stroke="url(#paint1_linear)" strokeWidth="1.5" />
+                        <path d="M200 320 L300 200 L400 320" stroke="url(#paint2_linear)" strokeWidth="1.5" />
+                        <defs>
+                            <linearGradient id="paint0_linear" x1="300" y1="200" x2="200" y2="80" gradientUnits="userSpaceOnUse">
+                                <stop stopColor="#B6F26F" stopOpacity="0.8"/>
+                                <stop offset="1" stopColor="#B6F26F" stopOpacity="0"/>
+                            </linearGradient>
+                            <linearGradient id="paint1_linear" x1="300" y1="200" x2="300" y2="80" gradientUnits="userSpaceOnUse">
+                                <stop stopColor="#B6F26F" stopOpacity="0.8"/>
+                                <stop offset="1" stopColor="#B6F26F" stopOpacity="0"/>
+                            </linearGradient>
+                            <linearGradient id="paint2_linear" x1="300" y1="200" x2="200" y2="320" gradientUnits="userSpaceOnUse">
+                                <stop stopColor="#B6F26F" stopOpacity="0.8"/>
+                                <stop offset="1" stopColor="#B6F26F" stopOpacity="0"/>
+                            </linearGradient>
+                        </defs>
+                     </svg>
+                </div>
+            </div>
+        </div>
+      </section>
+
+      {/* TESTIMONIALS */}
+      <section className="bg-[#0b1210] py-24 text-white relative overflow-hidden">
+        {/* Background Elements */}
+        <div className="overflow-hidden absolute top-0 left-0 w-full h-full pointer-events-none">
+            <div className="absolute top-[20%] left-[-10%] w-[400px] h-[400px] bg-[#B6F26F] opacity-[0.05] blur-[120px] rounded-full"></div>
+            <div className="absolute bottom-[20%] right-[-10%] w-[300px] h-[300px] bg-[#0F493D] opacity-[0.1] blur-[100px] rounded-full"></div>
+        </div>
+
+        <div className="container relative z-10 px-4 mx-auto">
+             <div className="mb-16 text-center">
+                <div className="inline-block px-6 py-2 rounded-full border border-[#B6F26F]/30 bg-[#B6F26F]/5 backdrop-blur-sm text-[#B6F26F] text-sm font-bold tracking-wide mb-6 shadow-[0_0_15px_rgba(182,242,111,0.1)]">
+                    People like the Tool
+                </div>
+                <h2 className="mb-4 text-4xl font-bold md:text-5xl">Testimonial</h2>
+                <p className="mx-auto max-w-2xl text-gray-400">See what professional traders are saying about Cuantum.</p>
+            </div>
+
+            <div className="grid gap-8 mx-auto max-w-6xl md:grid-cols-3">
+                {/* Card 1 */}
+                <div className="bg-[#15211A]/60 backdrop-blur-xl border border-white/5 p-8 rounded-2xl hover:border-[#B6F26F]/50 transition duration-500 hover:shadow-[0_10px_40px_-10px_rgba(182,242,111,0.1)] group hover:-translate-y-2">
+                    <div className="flex gap-1 text-[#B6F26F] mb-6 drop-shadow-[0_0_5px_rgba(182,242,111,0.5)]">★★★★★</div>
+                    <p className="mb-8 text-lg italic leading-relaxed text-gray-200">"The strategy library is solid -- but what sold me is i can audit every trade. No more black boxes."</p>
+                    <div className="flex gap-4 items-center pt-6 mt-auto border-t border-white/5">
+                        <div className="relative">
+                            <div className="absolute inset-0 bg-[#B6F26F] opacity-20 blur-md rounded-full"></div>
+                            <img src="/images/img-review-1.png" alt="Karen T." className="object-cover relative z-10 w-12 h-12 rounded-full border border-white/10" />
+                        </div>
+                        <div>
+                            <div className="font-bold text-white group-hover:text-[#B6F26F] transition">Karen T.</div>
+                            <div className="text-xs text-gray-400">Novice Trader</div>
+                        </div>
+                    </div>
+                </div>
+                {/* Card 2 */}
+                <div className="bg-[#15211A]/60 backdrop-blur-xl border border-white/5 p-8 rounded-2xl hover:border-[#B6F26F]/50 transition duration-500 hover:shadow-[0_10px_40px_-10px_rgba(182,242,111,0.1)] group hover:-translate-y-2">
+                    <div className="flex gap-1 text-[#B6F26F] mb-6 drop-shadow-[0_0_5px_rgba(182,242,111,0.5)]">★★★★★</div>
+                    <p className="mb-8 text-lg italic leading-relaxed text-gray-200">"My Bots page gives me what i need: leverage mode, TP Rules, live status -- no fluff. Just pure execution."</p>
+                    <div className="flex gap-4 items-center pt-6 mt-auto border-t border-white/5">
+                         <div className="relative">
+                            <div className="absolute inset-0 bg-[#B6F26F] opacity-20 blur-md rounded-full"></div>
+                            <img src="/images/img-review-2.png" alt="Andrew T." className="object-cover relative z-10 w-12 h-12 rounded-full border border-white/10" />
+                        </div>
+                        <div>
+                            <div className="font-bold text-white group-hover:text-[#B6F26F] transition">Andrew T.</div>
+                            <div className="text-xs text-gray-400">Pro Crypto Fund Manager</div>
+                        </div>
+                    </div>
+                </div>
+                {/* Card 3 */}
+                <div className="bg-[#15211A]/60 backdrop-blur-xl border border-white/5 p-8 rounded-2xl hover:border-[#B6F26F]/50 transition duration-500 hover:shadow-[0_10px_40px_-10px_rgba(182,242,111,0.1)] group hover:-translate-y-2">
+                    <div className="flex gap-1 text-[#B6F26F] mb-6 drop-shadow-[0_0_5px_rgba(182,242,111,0.5)]">★★★★★</div>
+                    <p className="mb-8 text-lg italic leading-relaxed text-gray-200">"Profit-sharing feels aligned. If i don't win, i don't pay. It's the only fair way to trade."</p>
+                    <div className="flex gap-4 items-center pt-6 mt-auto border-t border-white/5">
+                        <div className="w-12 h-12 bg-[#1A2922] rounded-full flex items-center justify-center text-xs font-bold text-[#B6F26F] border border-[#B6F26F]/20 shadow-[0_0_10px_rgba(182,242,111,0.1)]">BW</div>
+                        <div>
+                            <div className="font-bold text-white group-hover:text-[#B6F26F] transition">Benjamin W.</div>
+                            <div className="text-xs text-gray-400">Professional Crypto Trader</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+      </section>
+
+      {/* PARTNER WITH CUANTUM */}
+      <section className="overflow-hidden relative px-4 py-20 bg-general">
+        <div className="absolute inset-0 bg-grid-pattern opacity-[0.02] bg-repeat pointer-events-none"></div>
+        <div className="container relative z-10 mx-auto max-w-5xl">
+            <div className="bg-[#0D1412]/80 backdrop-blur-xl border border-white/10 rounded-3xl p-12 relative overflow-hidden group hover:border-[#B6F26F]/30 transition duration-500">
+                {/* Glow Effects */}
+                <div className="absolute top-[-20%] right-[-10%] w-[400px] h-[400px] bg-[#B6F26F] opacity-[0.08] blur-[100px] rounded-full pointer-events-none group-hover:opacity-[0.12] transition duration-500"></div>
+                <div className="absolute bottom-[-20%] left-[-10%] w-[300px] h-[300px] bg-[#0F493D] opacity-[0.1] blur-[80px] rounded-full pointer-events-none"></div>
+                
+                <div className="flex relative z-10 flex-col gap-10 items-center md:flex-row">
+                    <div className="flex-1">
+                        <h2 className="mb-6 text-3xl font-bold leading-tight text-white md:text-4xl">Partner with <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#B6F26F] to-white">Cuantum</span></h2>
+                        <p className="mb-8 text-lg font-light leading-relaxed text-gray-300">
+                            Refer Serious Traders, Earn on Performance. <br/>
+                            If your audience is intermediate/pro traders, Cuantum is an easy fit: 
+                            <span className="font-medium text-white"> trader-built strategies + transparent execution + profit-sharing alignment.</span>
+                        </p>
+                        <a href="/register" className="btn-primary inline-flex items-center gap-2 shadow-[0_0_20px_rgba(182,242,111,0.3)] hover:shadow-[0_0_30px_rgba(182,242,111,0.5)] transform hover:-translate-y-1 transition-all duration-300">
+                            Become a Partner
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 8l4 4m0 0l-4 4m4-4H3"></path></svg>
+                        </a>
+                    </div>
+                    <div className="hidden md:block">
+                        <div className="w-40 h-40 rounded-full bg-gradient-to-tr from-[#B6F26F]/20 to-transparent border border-[#B6F26F]/30 flex items-center justify-center backdrop-blur-sm animate-pulse shadow-[0_0_30px_rgba(182,242,111,0.1)]">
+                             <img src="/images/logo-icon.png" alt="Cuantum" className="w-20 h-auto opacity-80" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+      </section>
+
+      {/* FAQ SECTION */}
+      <section className="bg-[#0b1210] py-24 text-white relative">
+         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[#15211A] to-[#0b1210] opacity-60"></div>
+        <div className="container relative z-10 px-4 mx-auto max-w-4xl">
+            <div className="mb-16 text-center">
+                 <h2 className="mb-4 text-4xl font-bold">Frequently Asked Questions</h2>
+                 <p className="text-gray-400">Everything you need to know about Cuantum protocol.</p>
+            </div>
+            
+            <div className="space-y-4">
+                 <Accordion />
+            </div>
+        </div>
+      </section>
+
+    </>
+  );
+}

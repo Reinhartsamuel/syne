@@ -1,0 +1,213 @@
+//@version=6
+indicator("CUANTERUS SCALPING v1 – Alerts Only", overlay = true, max_labels_count = 500)
+
+//-----------------------------------------------------
+// Inputs
+//-----------------------------------------------------
+time_entry = input.time(1714496400000, "time_entry")
+buy_strategy  = input.bool(true,  "buy_strategy")
+sell_strategy = input.bool(false, "sell_strategy")
+
+ATR4H_percent = request.security(syminfo.tickerid, "240", ta.atr(14) / close * 100) / 6
+
+plotshape(time == time_entry, "time entry", shape.labeldown, location.abovebar,
+          color.white, text="Start", textcolor=color.black, size=size.normal)
+
+//-----------------------------------------------------
+// Persistent state (same as original strategy)
+//-----------------------------------------------------
+var bool entry_buy   = false
+var bool entry_sell  = false
+var bool filled_buy  = true
+var bool filled_sell = true
+
+var int buy_id  = 1
+var int sell_id = 1
+var int crossed_bar = 0
+
+var float limit_entry_price = 0
+var float limit_entry_buy   = 0
+var float limit_entry_sell  = 0
+var float limit_exit_buy    = 0
+var float limit_exit_sell   = 0
+
+//-----------------------------------------------------
+// Webhook helper (same format as v2)
+//-----------------------------------------------------
+var string SECRET_ID   = "01f6b7b791bd5e8092a4670c295769c7885f6d614aa406463a3b89349b9cbdb8"
+var string STRATEGY_ID = "68c79fa9084d59bf78747a9f"
+
+f_msg(event) =>
+    '{"secret":"' + SECRET_ID + '","strategyId":"' + STRATEGY_ID + '","event":"' + event + '"}'
+
+//-----------------------------------------------------
+// Event flags (reset every bar)
+//-----------------------------------------------------
+bool ev_entry_buy      = false
+bool ev_entry_sell     = false
+bool ev_open_buy       = false
+bool ev_open_sell      = false
+bool ev_filled_buy     = false
+bool ev_filled_sell    = false
+bool ev_buy_canceled   = false
+bool ev_sell_canceled  = false
+
+if barstate.isnew
+    ev_entry_buy     := false
+    ev_entry_sell    := false
+    ev_open_buy      := false
+    ev_open_sell     := false
+    ev_filled_buy    := false
+    ev_filled_sell   := false
+    ev_buy_canceled  := false
+    ev_sell_canceled := false
+
+//-----------------------------------------------------
+// BUY STRATEGY LOGIC — EXACT FROM ORIGINAL
+//-----------------------------------------------------
+if buy_strategy
+    // ===== OPEN BUY ORDER =====
+    if time > time_entry and not entry_buy and not entry_sell
+        limit_entry_price := close
+        limit_entry_buy   := close * (1 - ATR4H_percent / 100)
+        limit_entry_sell  := close * (1 + ATR4H_percent / 100)
+        limit_exit_buy    := close * (1 + ATR4H_percent / 100)
+        limit_exit_sell   := close * (1 - ATR4H_percent / 100)
+
+        // original: strategy.entry(...) + strategy.exit(...)
+
+        label.new(bar_index, close,
+            "open order buy " + str.tostring(buy_id),
+            xloc.bar_index, yloc.price, color.new(color.blue, 0),
+            style = label.style_label_right, textcolor = color.white, size = size.tiny)
+
+        ev_entry_buy := true
+        ev_open_buy  := true
+
+        entry_buy   := true
+        entry_sell  := true
+        filled_buy  := false
+        filled_sell := false
+
+    // ===== SELL FILLED =====
+    if time > time_entry and ta.crossover(high, limit_entry_sell) and entry_buy and entry_sell and not filled_sell
+        filled_sell := true
+        crossed_bar := bar_index
+        sell_id += 1
+        ev_filled_sell := true
+
+        label.new(bar_index, close, "sell filled",
+            xloc.bar_index, yloc.price, color.red, label.style_label_down, color.white, size.tiny)
+
+    // ===== BUY FILLED =====
+    if time > time_entry and ta.crossunder(low, limit_entry_buy) and entry_buy and entry_sell and not filled_buy
+        filled_buy := true
+        crossed_bar := bar_index
+        buy_id += 1
+        ev_filled_buy := true
+
+        label.new(bar_index, close, "buy filled",
+            xloc.bar_index, yloc.price, color.green, label.style_label_up, color.black, size.tiny)
+
+    // ===== CANCEL BUY =====
+    if bar_index - crossed_bar == 1 and (entry_buy or entry_sell) and filled_sell
+        ev_buy_canceled := true
+        label.new(bar_index, close, "buy canceled",
+            xloc.bar_index, yloc.price, color.orange, label.style_label_left, color.white, size.tiny)
+
+    // ===== CANCEL SELL =====
+    if bar_index - crossed_bar == 1 and (entry_buy or entry_sell) and filled_buy
+        ev_sell_canceled := true
+        label.new(bar_index, close, "sell canceled",
+            xloc.bar_index, yloc.price, color.orange, label.style_label_left, color.white, size.tiny)
+
+    // ===== RESET CYCLE =====
+    if bar_index - crossed_bar == 2 and (entry_buy or entry_sell)
+        entry_buy  := false
+        entry_sell := false
+
+//-----------------------------------------------------
+// SELL STRATEGY (mirror logic)
+//-----------------------------------------------------
+if sell_strategy
+    // ===== OPEN SELL ORDER =====
+    if time > time_entry and not entry_buy and not entry_sell
+        limit_entry_price := close
+        limit_entry_buy   := close * (1 - ATR4H_percent / 100)
+        limit_entry_sell  := close * (1 + ATR4H_percent / 100)
+        limit_exit_buy    := close * (1 + ATR4H_percent / 100)
+        limit_exit_sell   := close * (1 - ATR4H_percent / 100)
+
+        label.new(bar_index, close,
+            "open order sell " + str.tostring(sell_id),
+            xloc.bar_index, yloc.price, color.blue, label.style_label_right, color.white, size.tiny)
+
+        ev_entry_sell := true
+        ev_open_sell  := true
+
+        entry_buy   := true
+        entry_sell  := true
+        filled_buy  := false
+        filled_sell := false
+
+    // ===== SELL FILLED =====
+    if time > time_entry and ta.crossover(high, limit_entry_sell) and entry_buy and entry_sell and not filled_sell
+        filled_sell := true
+        crossed_bar := bar_index
+        sell_id += 1
+        ev_filled_sell := true
+
+        label.new(bar_index, close, "sell filled",
+            xloc.bar_index, yloc.price, color.red, label.style_label_down, color.white, size.tiny)
+
+    // ===== BUY FILLED =====
+    if time > time_entry and ta.crossunder(low, limit_entry_buy) and entry_buy and entry_sell and not filled_buy
+        filled_buy := true
+        crossed_bar := bar_index
+        buy_id += 1
+        ev_filled_buy := true
+
+        label.new(bar_index, close, "buy filled",
+            xloc.bar_index, yloc.price, color.green, label.style_label_up, color.black, size.tiny)
+
+    // ===== CANCEL LAST BUY =====
+    if bar_index - crossed_bar == 1 and (entry_buy or entry_sell) and filled_sell
+        ev_buy_canceled := true
+        label.new(bar_index, close, "buy canceled",
+            xloc.bar_index, yloc.price, color.orange, label.style_label_left, color.white, size.tiny)
+
+    // ===== CANCEL LAST SELL =====
+    if bar_index - crossed_bar == 1 and (entry_buy or entry_sell) and filled_buy
+        ev_sell_canceled := true
+        label.new(bar_index, close, "sell canceled",
+            xloc.bar_index, yloc.price, color.orange, label.style_label_left, color.white, size.tiny)
+
+    // ===== RESET CYCLE =====
+    if bar_index - crossed_bar == 2 and (entry_buy or entry_sell)
+        entry_buy  := false
+        entry_sell := false
+
+        
+
+//-----------------------------------------------------
+// PLOTS (same as original)
+//-----------------------------------------------------
+plot(time > time_entry ? limit_entry_price : na, "entry price", color = color.white)
+plot(time > time_entry ? limit_entry_buy   : na, "limit top",   color = color.green)
+plot(time > time_entry ? limit_entry_sell  : na, "limit bottom",color = color.red)
+
+plot(ATR4H_percent, "ATR4H percent", display = display.data_window)
+plot(buy_id,  "buy_id",  display = display.data_window)
+plot(sell_id, "sell_id", display = display.data_window)
+
+//-----------------------------------------------------
+// ALERT CONDITIONS (One alert per event)
+//-----------------------------------------------------
+alertcondition(ev_entry_buy,     "ENTRY BUY",      f_msg("ENTRY_BUY"))
+alertcondition(ev_entry_sell,    "ENTRY SELL",     f_msg("ENTRY_SELL"))
+alertcondition(ev_open_buy,      "OPEN BUY",       f_msg("OPEN_BUY"))
+alertcondition(ev_open_sell,     "OPEN SELL",      f_msg("OPEN_SELL"))
+alertcondition(ev_filled_buy,    "BUY FILLED",     f_msg("FILLED_BUY"))
+alertcondition(ev_filled_sell,   "SELL FILLED",    f_msg("FILLED_SELL"))
+alertcondition(ev_buy_canceled,  "BUY CANCELED",   f_msg("BUY_CANCELED"))
+alertcondition(ev_sell_canceled, "SELL CANCELED",  f_msg("SELL_CANCELED"))

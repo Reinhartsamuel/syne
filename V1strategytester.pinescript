@@ -1,0 +1,229 @@
+//@version=6
+strategy('CUANTERUS SCALPING v1 STRATEGY TESTER', overlay=true, default_qty_type=strategy.cash, default_qty_value = 100, initial_capital = 100000, pyramiding = 500,close_entries_rule = 'ANY')
+
+time_entry = input.time(1714496400000, 'time_entry')
+
+ATR4H_percent = request.security(syminfo.tickerid, '240', ta.atr(14) / close * 100) / 6
+
+//-----------------------------------------------------
+// OPTIMIZATION INPUTS
+//-----------------------------------------------------
+use_rsi_filter = input.bool(true, "Use RSI Filter")
+rsi_len = input.int(14, "RSI Length")
+rsi_ob = input.int(70, "RSI Overbought")
+rsi_os = input.int(30, "RSI Oversold")
+
+// DCA Inputs
+use_dca = input.bool(true, "Use DCA (Averaging)")
+dca_step_percent = input.float(1.0, "DCA Step (%)", minval=0.1, step=0.1)
+dca_multiplier = input.float(1.5, "DCA Volume Multiplier", minval=1.0, step=0.1)
+max_dca_orders = input.int(3, "Max DCA Orders")
+
+//-----------------------------------------------------
+// INDICATORS
+//-----------------------------------------------------
+// RSI
+rsi_val = ta.rsi(close, rsi_len)
+rsi_buy_cond = not use_rsi_filter or rsi_val < rsi_ob
+rsi_sell_cond = not use_rsi_filter or rsi_val > rsi_os
+
+// Monster Candle Filter (Volatility Guard)
+price_change_percent = math.abs(close - close[1]) / close[1] * 100
+monster = price_change_percent >= 2
+var int cooldown_until = 0
+if monster
+    cooldown_until := timenow + 30 * 1000 // 30s cooldown logic simulation
+    // Note: 'timenow' in backtesting is the close time of the bar. 
+    // This is more effective in real-time but we keep it for consistency.
+
+in_cooldown = timenow < cooldown_until
+
+ema13 = ta.ema(close, 13)
+ema21 = ta.ema(close, 21)
+golden_cross = ta.crossover(ema13, ema21)
+death_cross = ta.crossunder(ema13, ema21)
+trend_buy = ema13 > ema21
+trend_sell = ema13 < ema21
+
+buy_strategy = input.bool(true,"buy_strategy")
+sell_strategy = input.bool(false,"sell_strategy")
+
+var bool entry_buy = false
+var bool entry_sell = false
+var bool filled_buy = true
+var bool filled_sell = true
+
+var int buy_id = 1
+var int sell_id = 1
+var int current_buy_id = 1
+var int current_sell_id = 1
+var int crossed_bar = 0
+
+var float limit_entry_price = 0
+var float limit_entry_buy = 0
+var float limit_entry_sell = 0
+var float limit_exit_buy = 0
+var float limit_exit_sell = 0
+
+if buy_strategy == true
+    // Initial Entry
+    if time > time_entry and trend_buy and rsi_buy_cond and not in_cooldown and entry_buy == false and entry_sell == false
+        limit_entry_price := close
+        limit_entry_buy := close * (1 - ATR4H_percent / 100)
+        limit_entry_sell := close * (1 + ATR4H_percent / 100)
+        limit_exit_buy := close * (1 + ATR4H_percent / 100)
+        limit_exit_sell := close * (1 - ATR4H_percent / 100)
+
+        strategy.entry('entry_buy_' + str.tostring(buy_id), strategy.long, limit=limit_entry_buy)
+        strategy.exit('TP_buy_' + str.tostring(buy_id), from_entry='entry_buy_' + str.tostring(buy_id), limit=limit_entry_price)
+
+        entry_buy := true
+        entry_sell := true
+        filled_buy := false
+        filled_sell := false
+
+    // DCA Logic for Buy
+    if strategy.position_size > 0 and use_dca
+        // Check if price dropped enough for DCA
+        float avg_price = strategy.position_avg_price
+        float last_entry_price = avg_price // Simplification: ideally track last entry
+        
+        // Dynamic DCA levels based on position size/count
+        for i = 1 to max_dca_orders
+            float dca_price = avg_price * (1 - (dca_step_percent * i) / 100)
+            // Only place if price is near and no pending order
+            strategy.entry('DCA_Buy_' + str.tostring(i), strategy.long, limit=dca_price, qty=strategy.position_size * dca_multiplier)
+            // Update TP for the whole position
+            strategy.exit('TP_DCA_Buy', limit=avg_price * (1 + ATR4H_percent/100))
+
+    if  time > time_entry and ta.crossover(high,limit_entry_sell) and entry_buy and entry_sell and (not filled_sell)
+        filled_sell := true
+        crossed_bar := bar_index
+        sell_id += 1
+
+    if  time > time_entry and ta.crossunder(low,limit_entry_buy) and entry_buy and entry_sell and (not filled_buy)
+        filled_buy := true
+        crossed_bar := bar_index
+        buy_id += 1
+
+    if bar_index - crossed_bar == 1 and (entry_buy or entry_sell) and filled_sell
+        strategy.cancel('entry_buy_' + str.tostring(buy_id - 1))
+    if bar_index - crossed_bar == 1 and (entry_buy or entry_sell) and filled_buy
+        strategy.cancel('entry_sell_' + str.tostring(sell_id - 1))
+
+    if bar_index - crossed_bar == 2 and (entry_buy or entry_sell)
+        entry_buy := false
+        entry_sell := false
+
+if sell_strategy == true
+    // Initial Entry
+    if time > time_entry and trend_sell and rsi_sell_cond and not in_cooldown and entry_buy == false and entry_sell == false
+        limit_entry_price := close
+        limit_entry_buy := close * (1 - ATR4H_percent / 100)
+        limit_entry_sell := close * (1 + ATR4H_percent / 100)
+        limit_exit_buy := close * (1 + ATR4H_percent / 100)
+        limit_exit_sell := close * (1 - ATR4H_percent / 100)
+
+        strategy.entry('entry_sell_' + str.tostring(sell_id), strategy.short, limit=limit_entry_sell)
+        strategy.exit('TP_sell_' + str.tostring(sell_id), from_entry='entry_sell_' + str.tostring(sell_id), limit=limit_entry_price)
+
+        entry_buy := true
+        entry_sell := true
+        filled_buy := false
+        filled_sell := false
+
+    // DCA Logic for Sell
+    if strategy.position_size < 0 and use_dca
+        // Check if price rose enough for DCA
+        float avg_price = strategy.position_avg_price
+        
+        // Dynamic DCA levels
+        for i = 1 to max_dca_orders
+            float dca_price = avg_price * (1 + (dca_step_percent * i) / 100)
+            strategy.entry('DCA_Sell_' + str.tostring(i), strategy.short, limit=dca_price, qty=math.abs(strategy.position_size) * dca_multiplier)
+            // Update TP for the whole position
+            strategy.exit('TP_DCA_Sell', limit=avg_price * (1 - ATR4H_percent/100))
+
+    if  time > time_entry and ta.crossover(high,limit_entry_sell) and entry_buy and entry_sell and (not filled_sell)
+        filled_sell := true
+        crossed_bar := bar_index
+        sell_id += 1
+
+    if  time > time_entry and ta.crossunder(low,limit_entry_buy) and entry_buy and entry_sell and (not filled_buy)
+        filled_buy := true
+        crossed_bar := bar_index
+        buy_id += 1
+
+    if bar_index - crossed_bar == 1 and (entry_buy or entry_sell) and filled_sell
+        strategy.cancel('entry_buy_' + str.tostring(buy_id - 1))
+    if bar_index - crossed_bar == 1 and (entry_buy or entry_sell) and filled_buy
+        strategy.cancel('entry_sell_' + str.tostring(sell_id - 1))
+
+    if bar_index - crossed_bar == 2 and (entry_buy or entry_sell)
+        entry_buy := false
+        entry_sell := false
+
+plot(ATR4H_percent, 'ATR4H percent', display=display.data_window)
+plot(ema13, 'EMA13')
+plot(ema21, 'EMA21')
+
+plot(time > time_entry ? limit_entry_price : na, 'entry price',color.white)
+plot(time > time_entry ? limit_entry_buy : na, 'limit top',color.green)
+plot(time > time_entry ? limit_entry_sell : na, 'limit bottom',color.red)
+
+plot(buy_id, 'buy_id', display=display.data_window)
+plot(sell_id, 'sell_id', display=display.data_window)
+
+cond_time_entry = time == time_entry
+cond_cross_top = time > time_entry and ta.crossover(high,limit_entry_sell) and entry_buy and entry_sell
+cond_cross_btm = time > time_entry and ta.crossunder(low,limit_entry_buy) and entry_buy and entry_sell
+
+// Entry Triggers: Detect the moment the strategy logic activates (rising edge of entry flags)
+cond_entry_buy_trigger = entry_buy and not entry_buy[1]
+cond_entry_sell_trigger = entry_sell and not entry_sell[1]
+
+// Cancel Logic: Triggers 1 bar after a cross event (Restored original timing)
+cond_cancel = bar_index[1] - crossed_bar[1] == 1
+
+// Map to output variables
+cond_entry_buy = cond_entry_buy_trigger
+cond_entry_sell = cond_entry_sell_trigger
+
+// Specific Cancel Conditions (Restored original broad ATR logic)
+// Triggers on ANY cancel event (Missed Trade OR Filled Trade) to signal setup end
+cond_cancel_buy = cond_cancel and buy_strategy
+cond_cancel_sell = cond_cancel and sell_strategy
+
+plotshape(cond_entry_buy, "entry_buy_label", style=shape.labelup, location=location.belowbar, color=color.rgb(152, 209, 255), text="BUY", textcolor=color.black, size=size.tiny)
+plotshape(cond_entry_sell, "entry_sell_label", style=shape.labeldown, location=location.abovebar, color=color.rgb(255, 152, 152), text="SELL", textcolor=color.black, size=size.tiny)
+plotshape(cond_cancel_buy, title="cancel_buy", style=shape.labelup, location=location.belowbar, color=color.orange, text="Cancel Buy", textcolor=color.white, size=size.tiny)
+plotshape(cond_cancel_sell, title="cancel_sell", style=shape.labeldown, location=location.abovebar, color=color.orange, text="Cancel Sell", textcolor=color.white, size=size.tiny)
+
+alertcondition(cond_time_entry, 'Start', 'Start')
+alertcondition(cond_cross_top, 'cross_top', 'cross_top')
+alertcondition(cond_cross_btm, 'cross_btm', 'cross_btm')
+alertcondition(cond_entry_buy, 'entry_buy', 'entry_buy')
+alertcondition(cond_entry_sell, 'entry_sell', 'entry_sell')
+alertcondition(cond_cancel_buy, 'cancel_buy', 'cancel_buy')
+alertcondition(cond_cancel_sell, 'cancel_sell', 'cancel_sell')
+alertcondition(golden_cross, 'golden_cross', 'golden_cross')
+alertcondition(death_cross, 'death_cross', 'death_cross')
+
+if cond_time_entry
+    alert('Start', alert.freq_once_per_bar_close)
+if cond_cross_top
+    alert('cross_top', alert.freq_once_per_bar_close)
+if cond_cross_btm
+    alert('cross_btm', alert.freq_once_per_bar_close)
+if cond_entry_buy
+    alert('entry_buy', alert.freq_once_per_bar_close)
+if cond_entry_sell
+    alert('entry_sell', alert.freq_once_per_bar_close)
+if cond_cancel_buy
+    alert('cancel_buy', alert.freq_once_per_bar_close)
+if cond_cancel_sell
+    alert('cancel_sell', alert.freq_once_per_bar_close)
+if golden_cross
+    alert('golden_cross', alert.freq_once_per_bar_close)
+if death_cross
+    alert('death_cross', alert.freq_once_per_bar_close)

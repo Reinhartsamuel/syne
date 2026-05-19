@@ -1,0 +1,157 @@
+//@version=6
+strategy("CUANTUM EMA CROSS – Backtest Strategy", overlay = true, initial_capital=1000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, currency=currency.USD)
+
+//-----------------------------------------------------
+// Inputs
+//-----------------------------------------------------
+time_entry = input.time(1577836800000, "Start Time") // Default to Jan 1, 2020
+buy_strategy  = input.bool(true,  "Enable Buy Strategy")
+sell_strategy = input.bool(true, "Enable Sell Strategy")
+
+// Trend Filter
+ema13_len = input.int(13, "EMA Fast Length")
+ema21_len = input.int(21, "EMA Slow Length")
+ema_tf    = input.timeframe("15", "EMA Timeframe")
+
+// Risk Management
+sl_multiplier = input.float(2.0, "Stop Loss Multiplier (x ATR Distance)") // Default to 2x the entry distance
+
+//-----------------------------------------------------
+// Indicators
+//-----------------------------------------------------
+ema13 = request.security(syminfo.tickerid, ema_tf, ta.ema(close, ema13_len))
+ema21 = request.security(syminfo.tickerid, ema_tf, ta.ema(close, ema21_len))
+
+ema_cross_up = ta.crossover(ema13, ema21)
+ema_cross_down = ta.crossunder(ema13, ema21)
+
+var int trend_state = 0
+if time >= time_entry and not na(ema13) and not na(ema21)
+    if ema_cross_up
+        trend_state := 1
+    else if ema_cross_down
+        trend_state := -1
+
+// ATR Calculation for Dynamic Limits
+// Note: Original script uses 4H ATR divided by 6
+ATR4H_percent = request.security(syminfo.tickerid, "240", ta.atr(14) / close * 100) / 6
+
+//-----------------------------------------------------
+// MONSTER CANDLE FILTER
+//-----------------------------------------------------
+price_change_percent = math.abs(close - close[1]) / close[1] * 100
+monster = price_change_percent >= 2
+
+var int cooldown_until = 0
+if barstate.isconfirmed and monster
+    cooldown_until := timenow + 30 * 1000
+
+in_cooldown = timenow < cooldown_until
+
+if in_cooldown
+    label.new(bar_index, high, "🛑 COOL DOWN", style=label.style_label_down, color=color.orange, textcolor=color.white, size=size.tiny)
+
+//-----------------------------------------------------
+// STRATEGY LOGIC
+//-----------------------------------------------------
+
+// Variables to track pending order cancellation conditions
+var float pending_buy_cancel_price = 0.0
+var float pending_sell_cancel_price = 0.0
+var bool pending_buy_active = false
+var bool pending_sell_active = false
+
+// --- BUY STRATEGY (Long) ---
+if buy_strategy and time >= time_entry and not in_cooldown and not na(ema13) and not na(ema21) and not na(ATR4H_percent)
+    if trend_state == 1
+        // Define Limits based on CURRENT close
+        // Entry is at a DIP (-ATR%)
+        limit_buy_price = close * (1 - ATR4H_percent / 100)
+        
+        // Target is at a RALLY (+ATR%) from the SIGNAL close
+        // Note: The distance from Entry to Target is approx 2 * ATR%
+        limit_target_price = close * (1 + ATR4H_percent / 100)
+        
+        // Stop Loss: 
+        // If we enter at -ATR%, and price drops further.
+        // Let's set SL based on the Entry Price minus some factor.
+        // Original script didn't have SL, but backtest needs one to avoid ruin.
+        // Using the input multiplier relative to the ATR% distance.
+        atr_dist_value = close * (ATR4H_percent / 100)
+        stop_loss_price = limit_buy_price - (atr_dist_value * sl_multiplier)
+
+        // Cancel Condition Level (Upper band)
+        // If price hits this BEFORE filling the buy, we should ideally cancel.
+        // In Strategy tester, we can check this manually or use limit orders that expire.
+        // Here, we'll place the order.
+        
+        // We only place a new order if we are not already in a position or pending?
+        // Simple approach: Allow strategy to handle it.
+        // But to match the "Cancel" logic:
+        // The original script cancels the Buy Setup if price hits the Sell Level (Upper Band).
+        
+        if strategy.position_size == 0
+            strategy.entry("Long", strategy.long, limit=limit_buy_price, comment="Long Dip")
+            strategy.exit("Exit Long", "Long", limit=limit_target_price, stop=stop_loss_price, comment_profit="TP", comment_loss="SL")
+            
+            // Track for cancellation logic
+            pending_buy_cancel_price := close * (1 + ATR4H_percent / 100)
+            pending_buy_active := true
+            
+            // Visual Debug
+            label.new(bar_index, low, "L Setup", style=label.style_label_up, color=color.green, size=size.tiny)
+
+// Cancel Logic for Longs
+// If we have a pending Long order, and price hits the Upper Band (limit_entry_sell), cancel it.
+// OR if the trend reverses (EMA13 crosses down EMA21), cancel the pending Buy.
+if pending_buy_active and strategy.position_size == 0
+    if high > pending_buy_cancel_price or trend_state == -1
+        strategy.cancel("Long")
+        pending_buy_active := false
+        label.new(bar_index, high, "🚫 Buy Cancelled (Trend/Price)", style=label.style_label_down, color=color.gray, size=size.tiny)
+
+// Reset pending flag if order filled
+if strategy.position_size > 0
+    pending_buy_active := false
+
+
+// --- SELL STRATEGY (Short) ---
+if sell_strategy and time >= time_entry and not in_cooldown and not na(ema13) and not na(ema21) and not na(ATR4H_percent)
+    if trend_state == -1
+        // Entry at RALLY (+ATR%)
+        limit_sell_price = close * (1 + ATR4H_percent / 100)
+        
+        // Target at DIP (-ATR%)
+        limit_target_price = close * (1 - ATR4H_percent / 100)
+        
+        atr_dist_value = close * (ATR4H_percent / 100)
+        stop_loss_price = limit_sell_price + (atr_dist_value * sl_multiplier)
+        
+        if strategy.position_size == 0
+            strategy.entry("Short", strategy.short, limit=limit_sell_price, comment="Short Rally")
+            strategy.exit("Exit Short", "Short", limit=limit_target_price, stop=stop_loss_price, comment_profit="TP", comment_loss="SL")
+            
+            pending_sell_cancel_price := close * (1 - ATR4H_percent / 100)
+            pending_sell_active := true
+            
+            // Visual Debug
+            label.new(bar_index, high, "S Setup", style=label.style_label_down, color=color.red, size=size.tiny)
+
+// Cancel Logic for Shorts
+if pending_sell_active and strategy.position_size == 0
+    if low < pending_sell_cancel_price or trend_state == 1
+        strategy.cancel("Short")
+        pending_sell_active := false
+        label.new(bar_index, low, "🚫 Sell Cancelled (Trend/Price)", style=label.style_label_up, color=color.gray, size=size.tiny)
+
+if strategy.position_size < 0
+    pending_sell_active := false
+
+//-----------------------------------------------------
+// Visuals
+//-----------------------------------------------------
+plot(ema13, "EMA 13", color=color.yellow)
+plot(ema21, "EMA 21", color=color.purple)
+
+// Plot Strategy Performance (Optional)
+// plot(strategy.equity, "Equity", color=color.green, display=display.pane)
