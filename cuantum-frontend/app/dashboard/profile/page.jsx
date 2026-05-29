@@ -144,7 +144,10 @@ export default function ProfilePage() {
     let stopped = false;
 
     const connect = () => {
-      es = new EventSource("/api/orders/positions/stream");
+      const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+      const base = process.env.NEXT_PUBLIC_API_BASE || '';
+      const url = `${base}/api/orders/positions/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+      es = new EventSource(url);
       es.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data || "{}");

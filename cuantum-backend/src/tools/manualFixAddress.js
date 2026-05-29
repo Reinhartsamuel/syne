@@ -62,7 +62,7 @@ async function main() {
       process.exit(1);
   }
 
-  const provider = new ethers.JsonRpcProvider(process.env.BSC_RPC);
+  const provider = new ethers.JsonRpcProvider(process.env.BSC_RPC, 56, { staticNetwork: true });
   const usdt = new ethers.Contract(
     process.env.USDT_BEP20,
     [

@@ -8,15 +8,19 @@ import { sendEmail } from './services/mail.js';
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
 
 export function authRequired(req, res, next) {
+  let token = null;
   const auth = req.headers.authorization || '';
-  const [type, token] = auth.split(' ');
-  if (type !== 'Bearer' || !token) {
+  const [type, authToken] = auth.split(' ');
+  if (type === 'Bearer' && authToken) {
+    token = authToken;
+  } else if (req.query && req.query.token) {
+    token = req.query.token;
+  }
+  if (!token) {
     return res.status(401).json({ error: 'Missing token' });
   }
   try {
     const payload = jwt.verify(token, JWT_SECRET);
-    // Normalize both id styles so all routes work
-    // Expecting payload.sub to be the user id string
     const uid = payload.sub || payload._id || payload.id;
     if (!uid) return res.status(401).json({ error: 'Invalid token (no sub)' });
 

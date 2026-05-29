@@ -1,5 +1,6 @@
 // src/index.js
 import 'dotenv/config';
+import './bootstrap/proxy.js'; // installs global proxy if EXCHANGE_PROXY_URL is set
 import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';

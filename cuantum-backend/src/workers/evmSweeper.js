@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 import { UserDepositAddress, WalletConfiguration } from '../models.js';
 import { deriveEvmWallet } from '../lib/deriveWallet.js';
 
+const BSC_CHAIN_ID = 56;
+
 const ERC20_ABI = [
   'function balanceOf(address) view returns (uint256)',
   'function transfer(address to, uint256 amount) returns (bool)'
@@ -15,7 +17,7 @@ async function sweepNetwork({
   nativeSymbol,
   config,
 }) {
-  const provider = new ethers.JsonRpcProvider(rpc);
+  const provider = new ethers.JsonRpcProvider(rpc, BSC_CHAIN_ID, { staticNetwork: true });
   const usdtContract = new ethers.Contract(usdt, ERC20_ABI, provider);
 
   // Use config or fallback to env/default
@@ -101,7 +103,7 @@ async function sweepTreasury({
     }
 
     try {
-        const provider = new ethers.JsonRpcProvider(rpc);
+        const provider = new ethers.JsonRpcProvider(rpc, BSC_CHAIN_ID, { staticNetwork: true });
         const usdtContract = new ethers.Contract(usdt, ERC20_ABI, provider);
         const treasury = new ethers.Wallet(config.treasuryPrivateKey, provider);
 

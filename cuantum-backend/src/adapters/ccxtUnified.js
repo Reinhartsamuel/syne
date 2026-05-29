@@ -107,6 +107,7 @@ export async function loadMarkets(ex) {
 
   } catch (e) {
     if (DBG) console.log(`[MKTS][warn] ${ex.id} loadMarkets failed: ${e.message}`);
+    if (!ex.markets) ex.markets = {};
   }
 }
 

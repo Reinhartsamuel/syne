@@ -2,7 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { authRequired } from '../auth.js';
 import { ProfitLog, Follower, Strategy, UserCredit, User, CreditTxn, ExchangeAccount, PlatformConfig } from '../models.js';
-import { getClient, loadMarkets } from '../adapters/exchanges.js';
+import { getClient, loadMarkets, loadMarketsSafe } from '../adapters/exchanges.js';
 
 const router = express.Router();
 
@@ -170,6 +170,9 @@ router.get('/balances', authRequired, async (req, res) => {
           apiSecret: acc.apiSecret,
           apiPass: acc.apiPass
         }, acc.accountType || 'futures');
+
+        // Pre-load markets safely so CCXT's internal loadMarkets doesn't throw on fetchBalance
+        await loadMarketsSafe(client);
 
         // Fetch balance with timeout
         let balance = {};

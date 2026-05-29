@@ -170,10 +170,20 @@ export default async function cuanterusRunner(strategy) {
   }
 
   // Resolve to a known symbol (fixes BTC//USDT & BT/USDT cases)
-  const symbol = await resolveMarketSymbolCcxt(ex, venueForData, tvUnified, {
-    accountType: 'futures',
-    preferLinear: true,
-  });
+  let symbol;
+  try {
+    symbol = await resolveMarketSymbolCcxt(ex, venueForData, tvUnified, {
+      accountType: 'futures',
+      preferLinear: true,
+    });
+  } catch (e) {
+    // Gracefully handle unavailable markets (exchange API down, timeout, etc.)
+    if (e.name === 'BadSymbol' || e.message?.includes('No market found')) {
+      if (DBG) console.log(`${C.dim}[CUAN][warn] markets unavailable for ${venueForData} — skipping ${tvUnified}${C.reset}`);
+      return { triggered:false, triggers:[], tvSymbol:tvUnified, lastPrice:null, debug:{reason:'markets_unavailable'} };
+    }
+    throw e;
+  }
 
   const tfStr = tfMin >= 60 ? `${Math.round(tfMin/60)}h` : `${tfMin}m`;
 

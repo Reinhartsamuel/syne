@@ -12,11 +12,13 @@ const lastScanned = {
   BEP20: 0,
 };
 
+const BSC_CHAIN_ID = 56;
+
 const FALLBACK_RPCS = [
   'https://bsc.drpc.org',
-'https://api.zan.top/bsc-mainnet',
+  'https://api.zan.top/bsc-mainnet',
   'https://bsc.api.pocket.network',
-   'https://bsc.meowrpc.com',
+  'https://bsc.meowrpc.com',
   'https://bsc.api.pocket.network',
   'https://bsc-dataseed.binance.org',
   'https://bsc-dataseed1.defibit.io',
@@ -35,18 +37,23 @@ async function getWorkingProvider(rpcs, startIndex = 0) {
   const total = rpcs.length;
   if (!total) throw new Error('No RPCs configured');
   
+  const failures = [];
   for (let i = 0; i < total; i++) {
     const idx = (startIndex + i) % total;
     const url = rpcs[idx];
     try {
-      const p = new ethers.JsonRpcProvider(url);
-      await p.getBlockNumber(); // Test connection
+      const p = new ethers.JsonRpcProvider(url, BSC_CHAIN_ID, { staticNetwork: true });
+      await p.getBlockNumber();
+      if (failures.length) {
+        console.warn(`[watcher] ${failures.length}/${total} RPCs failed before finding working provider`);
+      }
       return { provider: p, index: idx };
     } catch (e) {
-      console.warn(`[watcher] RPC ${url} failed: ${e.message}`);
+      failures.push(url);
       continue;
     }
   }
+  console.error(`[watcher] All ${total} RPCs failed: ${failures.join(', ')}`);
   throw new Error('All RPCs failed');
 }
 
@@ -193,8 +200,8 @@ async function scanNetwork({ name, rpc, usdt }) {
           console.error(`[watcher] ${name} scan error ${start}-${end}: ${e.message}`);
       }
       
-      // Mild delay between chunks
-      if (end < latest) await new Promise(r => setTimeout(r, 10000));
+      // Delay between chunks (reduced rate-limit pressure on public RPCs)
+      if (end < latest) await new Promise(r => setTimeout(r, 20000));
   }
 
   // Update cursor
