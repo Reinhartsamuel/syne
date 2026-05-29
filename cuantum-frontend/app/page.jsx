@@ -49,7 +49,7 @@ export default function Page() {
             <div className="w-full bg-[#0b1210] border border-[#2A3F35] rounded-[1.8rem] aspect-[16/9] shadow-2xl relative overflow-hidden group">
                <div className="absolute inset-0 bg-gradient-to-tr from-[#B6F26F]/5 to-transparent z-10 pointer-events-none"></div>
                <img 
-                 src="/images/img-home-dark.jpg" 
+                 src="/images/img-home-dark2.jpg" 
                  alt="Cuantum Dashboard" 
                  className="object-cover w-full h-full opacity-90 transition duration-1000 ease-out group-hover:opacity-100 group-hover:scale-105"
                />
