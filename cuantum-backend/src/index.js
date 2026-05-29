@@ -52,7 +52,7 @@ async function main() {
     'https://cuantum-fe.vercel.app',
     'https://cuantum.io',
     'https://www.cuantum.io',
-    'https://cuantum-frontend-production.up.railway.app/'
+    'https://cuantum-frontend-production.up.railway.app'
     // add your production FE domain here if/when you have one:
     // 'https://app.cuantum.xyz'
   ];
