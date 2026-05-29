@@ -6,6 +6,7 @@ export default function NewFollower() {
   const [exchanges, setExchanges] = useState([]);
   useEffect(()=>{ apiGet('/api/exchanges').then(setExchanges).catch(e=>alert(e)); }, []);
 
+  
   async function onSubmit(e){
     e.preventDefault();
     const form = new FormData(e.currentTarget);
