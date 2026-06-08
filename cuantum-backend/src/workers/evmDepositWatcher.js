@@ -12,6 +12,9 @@ const lastScanned = {
   BEP20: 0,
 };
 
+// Reuse provider + contract across scan cycles to avoid memory churn
+const _providerCache = {};  // networkName -> { provider, contract, rpcs, index }
+
 const BSC_CHAIN_ID = 56;
 
 const FALLBACK_RPCS = [
@@ -22,7 +25,7 @@ const FALLBACK_RPCS = [
   'https://bsc.api.pocket.network',
   'https://bsc-dataseed.binance.org',
   'https://bsc-dataseed1.defibit.io',
-  'https://bsc-dataseed1.ninicoin.io',
+  'https://bsc-dataseed1.ninicoinio',
   'https://binance.llamarpc.com',
   'https://rpc.ankr.com/bsc',
   'https://1rpc.io/bnb',
@@ -57,21 +60,46 @@ async function getWorkingProvider(rpcs, startIndex = 0) {
   throw new Error('All RPCs failed');
 }
 
-async function scanNetwork({ name, rpc, usdt }) {
-  // Get a working provider (try main, then fallbacks)
+async function getOrRefreshProvider(networkName, rpc, usdt) {
+  const cached = _providerCache[networkName];
+  if (cached) {
+    // quick liveness check: try getBlockNumber, fall through to refresh if it fails
+    try {
+      await cached.provider.getBlockNumber();
+      return cached;
+    } catch (_) {
+      // provider stale — try next RPC
+      const nextIndex = (cached.index + 1) % cached.rpcs.length;
+      try {
+        const result = await getWorkingProvider(cached.rpcs, nextIndex);
+        const contract = new ethers.Contract(usdt, ABI, result.provider);
+        _providerCache[networkName] = { provider: result.provider, contract, rpcs: cached.rpcs, index: result.index };
+        return _providerCache[networkName];
+      } catch (_) {}
+    }
+  }
+
+  // First call or all RPCs failed — build fresh
   const rpcs = buildRpcList(rpc);
-  let provider;
-  let providerIndex = 0;
+  const result = await getWorkingProvider(rpcs, 0);
+  const contract = new ethers.Contract(usdt, ABI, result.provider);
+  _providerCache[networkName] = { provider: result.provider, contract, rpcs, index: result.index };
+  return _providerCache[networkName];
+}
+
+async function scanNetwork({ name, rpc, usdt }) {
+  // Reuse cached provider + contract (or create fresh on first call / stale provider)
+  let provider, contract, providerIndex, rpcs;
   try {
-    const result = await getWorkingProvider(rpcs, 0);
-    provider = result.provider;
-    providerIndex = result.index;
+    const cached = await getOrRefreshProvider(name, rpc, usdt);
+    provider = cached.provider;
+    contract = cached.contract;
+    providerIndex = cached.index;
+    rpcs = cached.rpcs;
   } catch (e) {
     console.error(`[watcher] Skipping ${name} scan: ${e.message}`);
     return;
   }
-
-  let contract = new ethers.Contract(usdt, ABI, provider);
 
   const latest = await provider.getBlockNumber();
   
@@ -130,6 +158,8 @@ async function scanNetwork({ name, rpc, usdt }) {
                   provider = result.provider;
                   providerIndex = result.index;
                   contract = new ethers.Contract(usdt, ABI, provider);
+                  // Update cache so next scan cycle reuses this working provider
+                  _providerCache[name] = { provider, contract, rpcs, index: providerIndex };
                 } catch (_) {}
               }
 

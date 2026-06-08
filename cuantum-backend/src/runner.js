@@ -4,7 +4,6 @@ import { Strategy, StrategyState, Follower, Order, User } from './models.js';
 import cuanterusRunner from './sources/cuanterusV2.js';
 import { UserCredit } from './models.js';
 import { handlePerEntryTP } from './services/tpManager.perEntry.js';
-import { rebuildAllTpOnStartup } from './bootstrap/rebuildTpOnStart.js';
 
 // src/runner.js (top imports)
 import {
@@ -16,7 +15,7 @@ import {
   setTradingMode,
   placeLimitUnified,
   preCheckAndRound,
-  placeImmediateReduceOnlyTpUnified,   // <-- kept for aggregated behavior
+  placeImmediateReduceOnlyTpUnified,
 } from './adapters/ccxtUnified.js';
 
 
@@ -1219,8 +1218,7 @@ export async function startRunner() {
       await loadMarkets(VENUE_REFS[venue]);
     }
     await enforceHedgeModeForAllFollowers();
-    // Rebuild TPs and restart watchers
-    await rebuildAllTpOnStartup();
+    // rebuildAllTpOnStartup is already called in index.js — skip duplicate here
   } catch (e) {
     console.error(`${C.red}[Runner] startup error: ${e.message}${C.reset}`);
   }

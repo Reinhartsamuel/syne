@@ -5,6 +5,24 @@ import { marketCache, CACHE_TTL } from './marketCache.js';
 const DBG = (process.env.CUAN_DEBUG || 'false').toLowerCase() === 'true';
 
 // ---------------------------------------------------------------------------
+// Client cache — reuse ccxt instances by venue+credentials to prevent OOM
+// ---------------------------------------------------------------------------
+const _clientCache = new Map();          // cacheKey -> { instance, lastUsed }
+const CLIENT_CACHE_TTL = 30 * 60 * 1000; // 30 min
+
+function _evictStaleClients() {
+  const now = Date.now();
+  for (const [key, entry] of _clientCache) {
+    if (now - entry.lastUsed > CLIENT_CACHE_TTL) {
+      _clientCache.delete(key);
+    }
+  }
+}
+
+// Run eviction every 10 minutes
+setInterval(_evictStaleClients, 10 * 60 * 1000).unref();
+
+// ---------------------------------------------------------------------------
 // Client bootstrap
 // ---------------------------------------------------------------------------
 
@@ -33,6 +51,15 @@ export function getClient(venue, { apiKey, apiSecret, apiPass, accountType } = {
         : 'spot';
   }
 
+  // Build a deterministic cache key from venue + credentials + account type
+  const cacheKey = `${id}:${apiKey || '_public_'}:${defaultType}`;
+
+  const cached = _clientCache.get(cacheKey);
+  if (cached) {
+    cached.lastUsed = Date.now();
+    return cached.instance;
+  }
+
   const opts = {
     apiKey,
     secret: apiSecret,
@@ -41,11 +68,13 @@ export function getClient(venue, { apiKey, apiSecret, apiPass, accountType } = {
     timeout: 20000,
     options: { 
       defaultType,
-      recvWindow: 10000, // 🔑 Increase recvWindow for all exchanges (especially Bybit)
+      recvWindow: 10000,
     },
   };
 
-  return new ccxt[id](opts);
+  const instance = new ccxt[id](opts);
+  _clientCache.set(cacheKey, { instance, lastUsed: Date.now() });
+  return instance;
 }
 
 export async function loadMarketsSafe(ex) {
@@ -86,6 +115,9 @@ export async function loadMarketsSafe(ex) {
 
 export async function loadMarkets(ex) {
   try {
+    // Fast-path: if this client instance already has markets loaded, skip entirely
+    if (ex.markets && Object.keys(ex.markets).length > 0) return;
+
     // Check global cache first
     const now = Date.now();
     const type = ex.options?.defaultType || 'spot';
