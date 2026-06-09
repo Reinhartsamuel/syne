@@ -238,10 +238,21 @@ async function scanNetwork({ name, rpc, usdt }) {
   lastScanned[name] = latest;
 }
 
+let _isScanning = false;
+
 export async function runEvmDepositWatcher() {
-  await scanNetwork({
-    name: 'BEP20',
-    rpc: process.env.BSC_RPC,
-    usdt: process.env.USDT_BEP20,
-  });
+  if (_isScanning) {
+    console.log('[watcher] Previous scan still running — skipping');
+    return;
+  }
+  _isScanning = true;
+  try {
+    await scanNetwork({
+      name: 'BEP20',
+      rpc: process.env.BSC_RPC,
+      usdt: process.env.USDT_BEP20,
+    });
+  } finally {
+    _isScanning = false;
+  }
 }
