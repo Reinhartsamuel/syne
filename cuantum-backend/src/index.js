@@ -48,13 +48,12 @@ async function main() {
     'http://localhost:3001',
     'http://127.0.0.1:3000',
     'http://127.0.0.1:3001',
-    'https://api.cuantum.io', // backend itself (ok)
+    'https://api.cuantum.io',
     'https://cuantum-fe.vercel.app',
     'https://cuantum.io',
     'https://www.cuantum.io',
-    'https://cuantum-frontend-production.up.railway.app'
-    // add your production FE domain here if/when you have one:
-    // 'https://app.cuantum.xyz'
+    'https://cuantum-frontend-production.up.railway.app',
+    'https://cuantum.tuttilabs.xyz',
   ];
   app.use(cors({
     origin(origin, cb) {
