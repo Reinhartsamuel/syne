@@ -7,7 +7,7 @@ module.exports = {
       node_args: '--max-old-space-size=2048',
       env: {
         NODE_ENV: 'production',
-        RUNNER_PAUSED: 'true',
+        RUNNER_PAUSED: 'false',
       },
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       max_memory_restart: '1G',

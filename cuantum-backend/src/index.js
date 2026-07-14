@@ -125,25 +125,6 @@ app.use('/api', strategyDashboardRoutes);
   });
 
   const PORT = process.env.PORT || 3000;
-  
-  // Simple public runner control (no auth)
-let runnerPaused = false;
-
-app.get('/api/runner/status', (_req, res) => {
-  res.json({ paused: runnerPaused });
-});
-
-app.post('/api/runner/pause', (_req, res) => {
-  runnerPaused = true;
-  res.json({ ok: true, paused: true });
-});
-
-app.post('/api/runner/resume', (_req, res) => {
-  runnerPaused = false;
-  res.json({ ok: true, paused: false });
-});
-
-
 
   app.listen(PORT, ()=>console.log(`Server :${PORT}`));
   startAutoPnlHarvester();
@@ -157,6 +138,3 @@ app.post('/api/runner/resume', (_req, res) => {
 }
 
 main().catch((e)=>{ console.error(e); process.exit(1); });
-export function isRunnerPaused() {
-  return runnerPaused;
-}
