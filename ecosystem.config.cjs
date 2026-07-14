@@ -4,6 +4,8 @@ module.exports = {
       name: 'cuantum-backend',
       cwd: '/home/admin/repos/cuantum/cuantum-backend',
       script: 'src/index.js',
+      max_size: '10M',
+      retain:3,
       node_args: '--max-old-space-size=2048',
       env: {
         NODE_ENV: 'production',
@@ -16,6 +18,8 @@ module.exports = {
       name: 'cuantum-frontend',
       cwd: '/home/admin/repos/cuantum/cuantum-frontend',
       script: 'node_modules/.bin/next',
+      max_size:'10M',
+      retain:3,
       args: 'start -p 3001',
       env: {
         NODE_ENV: 'production',
@@ -28,6 +32,8 @@ module.exports = {
       name: 'cuantum-watcher',
       cwd: '/home/admin/repos/cuantum/cuantum-backend',
       script: 'src/watcher.js',
+      max_size:'10M',
+      retain:3,
       node_args: '--max-old-space-size=512',
       env: {
         NODE_ENV: 'production',
