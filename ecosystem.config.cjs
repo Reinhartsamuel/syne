@@ -24,5 +24,16 @@ module.exports = {
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       max_memory_restart: '512M',
     },
+    {
+      name: 'cuantum-watcher',
+      cwd: '/home/admin/repos/cuantum/cuantum-backend',
+      script: 'src/watcher.js',
+      node_args: '--max-old-space-size=512',
+      env: {
+        NODE_ENV: 'production',
+      },
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      max_memory_restart: '512M',
+    },
   ],
 };

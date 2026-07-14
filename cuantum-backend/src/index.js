@@ -24,7 +24,6 @@ import strategyDashboardRoutes from './routes/strategyDashboard.js';
 import userDashboardRouter from './routes/userDashboard.js';
 import adminRouter from './routes/admin.js';
 import referralRouter from './routes/referral.js';
-import { runEvmDepositWatcher } from './workers/evmDepositWatcher.js';
 import { rebuildAllTpOnStartup } from './bootstrap/rebuildTpOnStart.js';
 
 
@@ -152,14 +151,6 @@ app.post('/api/runner/resume', (_req, res) => {
   
   // Restore watchers for stuck/pending orders
   rebuildAllTpOnStartup().catch(e => console.error('[Bootstrap] Error:', e));
-
-  // Start EVM Deposit Watcher loop
-  console.log('[watcher] Starting EVM deposit watcher...');
-  // Run immediately then every 60s
-  runEvmDepositWatcher().catch(e => console.error('[watcher] error:', e.message));
-  setInterval(() => {
-    runEvmDepositWatcher().catch(e => console.error('[watcher] error:', e.message));
-  }, 60000);
 
 
   if ((process.env.RUN_RUNNER||'true').toLowerCase()==='true') startRunner();
