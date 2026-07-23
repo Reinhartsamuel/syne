@@ -1,0 +1,39 @@
+name: Deploy to Contabo VPS
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_SSH_PASSWORD }}
+          # To use SSH key instead of password, replace the line above with:
+          #   key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+
+            # ── Pull latest code ──
+            cd /home/admin/repos/cuantum
+            git fetch origin main
+            git reset --hard origin/main
+
+            # ── Backend ──
+            cd cuantum-backend
+            npm install --omit=dev
+            pm2 restart cuantum-backend
+            pm2 restart cuantum-watcher
+
+            # ── Frontend ──
+            cd ../cuantum-frontend
+            npm install --omit=dev
+            NODE_OPTIONS="--max-old-space-size=2048" npm run build
+            pm2 restart cuantum-frontend
+
+            echo "Deploy complete"
