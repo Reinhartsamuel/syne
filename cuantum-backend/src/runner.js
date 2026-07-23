@@ -28,6 +28,7 @@ import {
 } from './services/tpManager.js';
 import { sendEmail } from './services/mail.js';
 import { logTradeEvent } from './services/tradeLogger.js';
+import { handleEntryFill } from './services/handleEntryFill.js';
 
 import ccxt from 'ccxt';
 
@@ -906,211 +907,31 @@ export async function routeTriggersToFollowers(
             `avail=${f2(availUSD)} cap=${f2(capitalUSD)} lev=${leverage}${C.reset}`,
         );
 
-        // Wait for fill, then attach TP (0.2% price move) only if real position
-        // Real fill handling — wait for fill, then place reduce-only TP per-entry (works across venues)
+        // Detached fill handler — fire-and-forget so the runner loop never blocks
         try {
           const orderId = ord?.id || ord?.orderId;
           if (orderId) {
-            const filled = await awaitFilled(ex, symbol, orderId, {
-              timeoutMs: 90_000,
-              pollMs: 1500,
+            const tp_rules = f.tp_rules || strategy.tp_rules || strategy.config?.tp_rules || 'per_entry';
+            handleEntryFill({
+              ex, venue, symbol, side, orderId: String(orderId),
+              pre, f, strategy, tp_rules,
+              marginMode: f.marginMode || 'cross',
+              hedgeMode: !!f.hedgeMode,
+              logPfx,
+              _awaitFilled: awaitFilled,
+              _cancelPendingEntriesOfSide: cancelPendingEntriesOfSide,
+              _handlePerEntryTP: handlePerEntryTP,
+              _placeImmediateReduceOnlyTpUnified: placeImmediateReduceOnlyTpUnified,
+              _logTradeEvent: logTradeEvent,
+              _noteFill: noteFill,
+              _maybeAdjustTpAfterN: maybeAdjustTpAfterN,
+              _Order: Order,
+            }).catch(eFill => {
+              if (DBG) console.log(`${C.dim}${logPfx}handleEntryFill: ${eFill.message}${C.reset}`);
             });
-
-            // cancel pending entries on the opposite side, like before
-            const opposite = side === 'buy' ? 'sell' : 'buy';
-            await cancelPendingEntriesOfSide(ex, symbol, opposite);
-
-            // compute filled price/qty safely
-            const avgFilledPx = Number(
-              filled?.average ?? filled?.price ?? pre.pxRounded
-            );
-            const filledQty = Number(
-              filled?.amount ?? filled?.filled ?? pre.qtyRounded
-            );
-
-            if (Number.isFinite(avgFilledPx) && filledQty > 0) {
-              // ----- NEW: branch on tp_rules (per_entry vs aggregated) -----
-              const tp_rules = f.tp_rules || strategy.tp_rules || strategy.config?.tp_rules || 'per_entry';
-              const effectiveTpRules = tp_rules === 'aggregated' ? 'per_entry' : tp_rules;
-
-              if (effectiveTpRules === 'per_entry') {
-                // Per-entry TP: let the new service place a reduce-only TP per entry.
-                // We attempt to fetch the entry Order doc (created earlier) so we can pass it to the handler.
-                let entryDoc = null;
-                try {
-                  entryDoc = await Order.findOne({ venueOrderId: String(orderId) }).lean();
-                } catch (eEntryFetch) {
-                  // ignore - will fallback to generated entry object
-                }
-
-                if (entryDoc) {
-                  entryDoc.avgFillPrice = avgFilledPx;
-                  entryDoc.filledQty = filledQty;
-                  entryDoc.filled = filledQty;
-                  entryDoc.qty = filledQty;
-                  entryDoc.price = avgFilledPx;
-                } else {
-                  // fallback minimal entry object for TP calculation
-                  entryDoc = {
-                    _id: null,
-                    symbol,
-                    side,
-                    avgFillPrice: avgFilledPx,
-                    filledQty,
-                    filled: filledQty,
-                    qty: filledQty,
-                    price: avgFilledPx,
-                    venueOrderId: String(orderId),
-                  };
-                }
-
-                try {
-                  await handlePerEntryTP({
-                    entry: entryDoc,
-                    follower: f,
-                    strategy,
-                    venue: ex.id || venue,
-                    ex,
-                    tpOffsetPct: 0.002, // Enforce 0.2% per user request
-                  });
-                } catch (ePer) {
-                  console.error(
-                    `${C.red}[TP/per_entry][follower=${f._id}] ${ePer.message}${C.reset}`,
-                  );
-                }
-              } else {
-                // EXISTING aggregated/per-entry immediate TP (unchanged behavior)
-                // Use follower preference or default 0.2%
-                const tpOffsetPct = f.takeProfitPct ? (f.takeProfitPct / 100) : 0.002;
-
-                const tpOk = await placeImmediateReduceOnlyTpUnified(
-                  ex,
-                  venue,
-                  symbol,
-                  side,               // entry side
-                  avgFilledPx,        // entry price
-                  filledQty,          // per-entry qty
-                  tpOffsetPct,        // 0.2% or user defined
-                  {
-                    hedgeMode: !!f.hedgeMode,
-                    marginMode: f.marginMode || 'cross',
-                  }
-                );
-
-                if (tpOk) {
-                  // [FIX] Save TP order to DB so it appears in frontend
-                  try {
-                    const tpPrice = tpOk.price || tpOk.stopPrice || (side === 'buy' ? avgFilledPx * (1 + tpOffsetPct) : avgFilledPx * (1 - tpOffsetPct));
-                    
-                    const tpDoc = await Order.create({
-                        follower: f._id,
-                        signal: `tp-${Date.now()}-${side}`,
-                        symbol,
-                        side: side === 'buy' ? 'sell' : 'buy',
-                        type: 'limit',
-                        qty: filledQty,
-                        price: tpPrice,
-                        reduceOnly: true,
-                        venueOrderId: String(tpOk.id || tpOk.orderId || ''),
-                        status: 'open',
-                        tag: 'tp',
-                        meta: {
-                            linkedEntryId: orderId,
-                            tpOffsetPct
-                        }
-                    });
-
-                    // Link entry -> TP
-                    await Order.updateOne(
-                        { venueOrderId: String(orderId) },
-                        { $set: { linkedTp: tpDoc._id } }
-                    );
-                    
-                    if (DBG) console.log(`${C.green}${logPfx}TP Saved & Linked: ${tpDoc._id}${C.reset}`);
-                    await logTradeEvent({
-                      strategyId: strategy._id,
-                      followerId: f._id,
-                      venue,
-                      symbol,
-                      event: 'tp_submitted',
-                      side: side === 'buy' ? 'sell' : 'buy',
-                      qty: filledQty,
-                      price: tpPrice,
-                      orderId: String(tpOk.id || tpOk.orderId || ''),
-                      logPfx,
-                    });
-
-                  } catch (eDb) {
-                     console.error(`${C.red}${logPfx}Failed to save TP to DB: ${eDb.message}${C.reset}`);
-                  }
-                } else if (DBG) {
-                  console.log(
-                    `${C.dim}${logPfx}TP watcher: per-entry TP skipped/failed${C.reset}`,
-                  );
-                }
-
-                // 2) Track this fill for potential aggregate TP
-                //    posKey = which side of the hedge this belongs to
-                const posKey = f.hedgeMode
-                  ? side === 'buy'
-                    ? 'LONG'
-                    : 'SHORT'
-                  : 'BOTH';
-
-                // NOTE: tpManager.noteFill can accept more args than it uses;
-                // we pass qty so it can compute unit size for the 5x rule.
-                noteFill(
-                  symbol,
-                  side,
-                  ex.id || venue,
-                  posKey,
-                  filledQty,
-                );
-
-                // 3) If position size >= 5x typical order size, place ONE aggregate TP
-                //    using the position's average entry price:
-                //    - LONG:  entry * (1 + 0.2%)
-                //    - SHORT: entry * (1 - 0.2%)
-                try {
-                  const aggOk = await maybeAdjustTpAfterN(ex, symbol, side, {
-                    threshold: 5,                // minimum 5 fills before aggregating
-                    ratio: 1,                    // position size must be >= 5x "1x entry"
-                    pct: 0.002,                  // 0.2% offset
-                    hedgeMode: !!f.hedgeMode,
-                  });
-
-                  if (aggOk && DBG) {
-                    console.log(
-                      `${C.dim}${logPfx}TP watcher: aggregate TP placed from position avg entry${C.reset}`,
-                    );
-                  }
-                } catch (eAgg) {
-                  if (DBG) {
-                    console.log(
-                      `${C.dim}${logPfx}TP watcher: aggregate TP check failed: ${eAgg.message}${C.reset}`,
-                    );
-                  }
-                }
-              }
-            }
-
-
-            try {
-              await Order.updateOne(
-                { venueOrderId: String(orderId) },
-                {
-                  $set: {
-                    status: 'filled',
-                    filledAt: new Date(),
-                    filledQty: Number(filled?.filled ?? pre.qtyRounded),
-                  },
-                }
-              );
-            } catch {}
           }
-        } catch (eFill) {
-          if (DBG) console.log(`${C.dim}${logPfx}awaitFilled: ${eFill.message}${C.reset}`);
-        
+        } catch (eSpawn) {
+          if (DBG) console.log(`${logPfx}handleEntryFill spawn failed: ${eSpawn.message}`);
         }
       } catch (e) {
         console.error(
