@@ -34,7 +34,7 @@ jobs:
 
             # ── Frontend ──
             cd ../cuantum-frontend
-            npm install --omit=dev
+            npm install
             NODE_OPTIONS="--max-old-space-size=2048" npm run build
             pm2 restart cuantum-frontend
 
