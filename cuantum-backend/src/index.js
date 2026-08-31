@@ -53,6 +53,7 @@ async function main() {
     'https://www.cuantum.io',
     'https://cuantum-frontend-production.up.railway.app',
     'https://cuantum.tuttilabs.xyz',
+    'https://app.cuantum.tuttilabs.xyz',
   ];
   app.use(cors({
     origin(origin, cb) {
@@ -129,7 +130,7 @@ app.use('/api', strategyDashboardRoutes);
   app.listen(PORT, ()=>console.log(`Server :${PORT}`));
   startAutoPnlHarvester();
   startOrderReconciler();
-  
+
   // Restore watchers for stuck/pending orders
   rebuildAllTpOnStartup().catch(e => console.error('[Bootstrap] Error:', e));
 
