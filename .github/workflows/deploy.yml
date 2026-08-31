@@ -1,11 +1,16 @@
-name: Deploy to Contabo VPS
+name: Deploy backend to VPS
 
 on:
   push:
     branches: [main]
 
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 jobs:
-  deploy:
+  deploy-backend:
+    name: Deploy backend to VPS
     runs-on: ubuntu-latest
     steps:
       - name: Deploy via SSH
@@ -26,17 +31,10 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
 
-            # ── Backend ──
+            # ── Backend + watcher ──
             cd cuantum-backend
             npm install --omit=dev
             pm2 restart cuantum-backend
             pm2 restart cuantum-watcher
-
-            # ── Frontend ──
-            cd ../cuantum-frontend
-            npm install
-            NODE_OPTIONS="--max-old-space-size=2048" npm run build
-            pm2 restart cuantum-frontend
             pm2 save
-            echo "PM2 dump file saved and synced"
-            echo "Deploy complete"
+            echo "Backend deployed (cuantum-backend + cuantum-watcher)"
