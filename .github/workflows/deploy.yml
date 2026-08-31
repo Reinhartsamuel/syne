@@ -18,9 +18,12 @@ jobs:
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
-          password: ${{ secrets.VPS_SSH_PASSWORD }}
-          # To use SSH key instead of password, replace the line above with:
-          #   key: ${{ secrets.VPS_SSH_KEY }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          # Add this only if your deploy key has a passphrase:
+          #   passphrase: ${{ secrets.VPS_SSH_KEY_PASSPHRASE }}
+          # Optional but recommended: pin the host key to prevent MITM
+          #   host_key_checking: true
+          #   known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
           script: |
             set -e
             export NVM_DIR="$HOME/.nvm"
