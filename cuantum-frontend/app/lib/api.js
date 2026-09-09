@@ -1,4 +1,6 @@
 // app/lib/api.js
+import { notifySessionExpired } from './session';
+
 export const API_BASE =
   (typeof window === 'undefined'
     ? process.env.NEXT_PUBLIC_API_BASE || ''
@@ -12,6 +14,14 @@ class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
   }
+}
+
+// Endpoints that may legitimately return 401 for reasons other than an
+// expired/invalid session (e.g. wrong credentials at login).
+const AUTH_CREDENTIALS_PATH_RE = /\/api\/auth\/(login|register)/;
+
+function isAuthCredentialsPath(path) {
+  return AUTH_CREDENTIALS_PATH_RE.test(path);
 }
 
 async function extractErrorMessage(res) {
@@ -33,6 +43,9 @@ async function requestJson(path, opts = {}, { timeoutMs = DEFAULT_TIMEOUT_MS, re
       ...opts,
       signal: controller.signal,
     });
+    if (res.status === 401 && !isAuthCredentialsPath(path)) {
+      notifySessionExpired();
+    }
     if (!res.ok) {
       const message = await extractErrorMessage(res);
       throw new ApiError(message, res.status);

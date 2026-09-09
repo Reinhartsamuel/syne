@@ -325,3 +325,18 @@ button {
   background-image: radial-gradient(#B6F26F 1px, transparent 1px);
   background-size: 40px 40px;
 }
+
+@keyframes session-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.session-toast-enter {
+  animation: session-toast-in 0.25s ease-out both;
+}

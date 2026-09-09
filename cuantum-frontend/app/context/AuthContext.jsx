@@ -2,7 +2,8 @@
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiGet } from '../lib/api'; // Adjust path if necessary, checked imports in other files
+import { apiGet } from '../lib/api';
+import { clearSession, SESSION_EXPIRED_EVENT } from '../lib/session';
 
 const AuthContext = createContext({
   user: null,
@@ -49,6 +50,20 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
+  // Any authenticated request that comes back 401 means the session is no
+  // longer valid: wipe stored session state and send the user to /login.
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      if (!localStorage.getItem('token')) return; // already signed out
+      clearSession();
+      setToken(null);
+      setUser(null);
+      router.replace('/login');
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+  }, [router]);
+
   const login = (newToken, email) => {
     localStorage.setItem('token', newToken);
     if (email) {
@@ -61,8 +76,7 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('userEmail');
+    clearSession();
     setToken(null);
     setUser(null);
     router.push('/login');

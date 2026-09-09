@@ -5,6 +5,7 @@ import Footer from "../src/components/layout/Footer";
 import Topbar from "./components/Topbar";
 import BottomNav from "./components/BottomNav";
 import { AuthProvider } from "./context/AuthContext";
+import SessionExpiredToast from "./components/SessionExpiredToast";
 
 export const metadata = {
   title: "Cuantum",
@@ -27,6 +28,7 @@ export default function RootLayout({ children }) {
             speed={200}
             shadow="0 0 10px #B6F26F,0 0 5px #B6F26F"
           />
+          <SessionExpiredToast />
           <Topbar/>
           <main className="pb-20 md:pb-0">{children}</main>
           <BottomNav />
