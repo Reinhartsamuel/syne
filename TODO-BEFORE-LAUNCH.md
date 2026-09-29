@@ -136,16 +136,61 @@ pointing at a dead host.
 
 ---
 
+## 🟡 7. CI still deploys to the retired old box
+
+`.github/workflows/deploy.yml` runs on every push to `main` and SSHes to
+`secrets.VPS_HOST` to `cd /home/admin/repos/cuantum && npm install && pm2 restart
+cuantum-backend cuantum-watcher`. That is the OLD box (144.172.118.51), which is no
+longer production and whose PM2 apps have been removed.
+
+Verified: the run for commit `3d01080` connected and installed fine, then died with
+
+```
+[PM2][ERROR] Process or Namespace cuantum-backend not found
+```
+
+So every push to `main` now produces a red CI run and deploys nothing useful.
+
+**Fix:** point the workflow (and `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY`) at this box, or
+disable the workflow until the target is decided. Paths differ here: the code lives at
+`/home/deploy/repos/cuantum`, not `/home/admin/repos/cuantum`. `~/bin/deploy-cuantum.sh`
+already does the equivalent job for this host, including the `RUN_BG_JOBS` patch re-apply
+and a health assertion.
+
+---
+
 ## Checklist
 
-- [ ] 1. Authenticate `/api/runner/*`
-- [ ] 2. Add BSC env vars + start `cuantum-watcher` under PM2
-- [ ] 3. Implement `tp_ob` / `3level_tp` on the runner path
-- [ ] 4. Per-bar signal dedupe in V2 (or migrate to `cuanterus_v3`)
-- [ ] 5. Merge the `RUN_BG_JOBS` gate upstream
-- [ ] 6. Fix `NEXT_PUBLIC_API_BASE` on Vercel + `DEPLOYMENT.md`
+- [ ] 1. Authenticate `/api/runner/*` — **OPEN (launch blocker)**
+- [ ] 2. Add BSC env vars + start `cuantum-watcher` under PM2 — **OPEN (funds-affecting)**
+- [x] 3. Implement `tp_ob` / `3level_tp` on the runner path — **DONE** in `81456b0`
+- [x] 4. Per-bar signal dedupe in V2 (or migrate to `cuanterus_v3`) — **DONE** in `c664a67`
+- [x] 5. Merge the `RUN_BG_JOBS` gate upstream — **DONE** in `3d01080`
+- [ ] 6. Fix `NEXT_PUBLIC_API_BASE` on Vercel + `DEPLOYMENT.md` — **OPEN**
+- [ ] 7. Repoint or disable the CI deploy workflow — **OPEN**
 
-### Verified working, for reference
+### How the resolved items were verified
+
+- **#4, verified live.** After restarting the backend on the new code, the 4h strategies
+  that produced **87 TRIGGER lines in the ~15 minutes before the fix** produced **exactly
+  1 trigger each** afterwards, with 5 duplicate suppressions logged
+  (`suppressed 1 duplicate trigger(s) for bar 2026-09-29T08:00:00.000Z`). The matching
+  markers were confirmed persisted in `StrategyState.json.v2`, and the pre-existing
+  `json.lastPrice` key was still present afterwards.
+- **#3, unit-tested only.** 16 cases cover delegation for `tp_ob` / `3level_tp` /
+  `3level-tp` / `5level_tp`, the credentials/fill/identity passthrough, the `tpOffsetPct`
+  fallbacks, error isolation, and regression guards proving `per_entry`, `aggregated` and
+  unknown rules still take their old paths. It **could not be exercised end-to-end** on
+  the live runner, because that needs a follower that is both `enabled` and funded —
+  currently there are none (every follower is paused, nearly every credit balance is 0).
+- **#3 caveat.** The native V2 signal carries no order-block levels of its own (the Pine
+  script computes them), so until `strategy.config` supplies `obTop`/`obBot`/`atr` the
+  `tp_ob` plan degrades to a 1R structural TP split by `partialPct` — better than the flat
+  0.2% TP it got before, but not the designed OB target.
+
+---
+
+## Verified working, for reference
 
 - `https://cuantum.tuttilabs.xyz/api/health` → `200 {"ok":true}`, valid TLS, HTTP→HTTPS 301
 - CORS preflight from `https://app.cuantum.tuttilabs.xyz` → `204` with the right
