@@ -128,14 +128,25 @@ app.use('/api', strategyDashboardRoutes);
   const PORT = process.env.PORT || 3000;
 
   app.listen(PORT, ()=>console.log(`Server :${PORT}`));
-  startAutoPnlHarvester();
-  startOrderReconciler();
 
-  // Restore watchers for stuck/pending orders
-  rebuildAllTpOnStartup().catch(e => console.error('[Bootstrap] Error:', e));
+  // Background jobs that touch the shared DB and live exchange accounts
+  // (PnL harvesting / profit-fee settlement, order reconciliation, TP rebuild).
+  // Exactly ONE instance may run these at a time. On a secondary/standby
+  // instance set RUN_BG_JOBS=false so it serves the UI/API without duplicating
+  // money-touching work. Defaults to 'true' — unchanged behaviour unless set.
+  const RUN_BG_JOBS = (process.env.RUN_BG_JOBS || 'true').toLowerCase() === 'true';
+  if (RUN_BG_JOBS) {
+    startAutoPnlHarvester();
+    startOrderReconciler();
 
+    // Restore watchers for stuck/pending orders
+    rebuildAllTpOnStartup().catch(e => console.error('[Bootstrap] Error:', e));
+  } else {
+    console.log('[Bootstrap] RUN_BG_JOBS=false — skipping PnL harvester, order reconciler and TP rebuild (another instance owns these)');
+  }
 
   if ((process.env.RUN_RUNNER||'true').toLowerCase()==='true') startRunner();
+  else console.log('[Bootstrap] RUN_RUNNER=false — strategy runner not started');
 }
 
 main().catch((e)=>{ console.error(e); process.exit(1); });
