@@ -29,6 +29,8 @@ import {
 import { sendEmail } from './services/mail.js';
 import { logTradeEvent } from './services/tradeLogger.js';
 import { handleEntryFill } from './services/handleEntryFill.js';
+import { filterTriggersPerBar } from './services/v2SignalDedupe.js';
+import { watchFillAndPlaceTp } from './services/watchFillAndPlaceTp.js';
 
 import ccxt from 'ccxt';
 
@@ -1085,16 +1087,41 @@ export async function startRunner() {
             res?.lastPrice ?? st?.json?.lastPrice ?? null,
           );
 
+          // This engine keeps no state: it recomputes the cross from the last two
+          // candles on every tick, so the same signal was routed again and again
+          // while the candle was still forming. Route at most one trigger per
+          // (bar, side); the marker lives in StrategyState.json.v2 so it also
+          // survives a mid-bar restart.
+          const barTs = Number(res?.barTs ?? res?.triggers?.[0]?.ts ?? 0);
+          const dedupe = filterTriggersPerBar({
+            triggers: res?.triggers,
+            barTs,
+            state: st?.json?.v2,
+          });
+          const triggersToRoute = dedupe.triggers;
+          const isTriggering = triggersToRoute.length > 0;
+          const entriesTriggeredNext = isTriggering
+            ? entriesTriggered + 1
+            : entriesTriggered;
+
+          if (dedupe.skipped.length) {
+            console.log(
+              `${C.dim}[Runner][V2] ${s.name} suppressed ${
+                dedupe.skipped.length
+              } duplicate trigger(s) for bar ${
+                barTs > 0 ? new Date(barTs).toISOString() : 'unknown'
+              }${C.reset}`,
+            );
+          }
+
           await StrategyState.updateOne(
             { strategyId: s._id },
             {
               $set: {
-                json: { ...(st?.json || {}), lastPrice },
+                json: { ...(st?.json || {}), lastPrice, v2: dedupe.state },
                 lastHeartbeat: new Date(),
                 entriesChecked,
-                entriesTriggered: res?.triggered
-                  ? entriesTriggered + 1
-                  : entriesTriggered,
+                entriesTriggered: entriesTriggeredNext,
               },
             },
             { upsert: true },
@@ -1106,33 +1133,25 @@ export async function startRunner() {
           const tf = s?.config?.tfMin
             ? `${s.config.tfMin}m`
             : '—';
-          const color = res?.triggered ? C.green : C.cyan;
-          const tag = res?.triggered ? 'TRIGGER' : 'heartbeat';
+          const color = isTriggering ? C.green : C.cyan;
+          const tag = isTriggering ? 'TRIGGER' : 'heartbeat';
           const pricePart = Number.isFinite(lastPrice)
             ? ` • last price: ${f2(lastPrice)}`
             : '';
 
           console.log(
             `${color}[Runner][V2] ${s.name} ${sym} ${tf} — ${tag} @ ${nowIso} — ` +
-              `checked: ${entriesChecked}, triggered: ${
-                res?.triggered
-                  ? entriesTriggered + 1
-                  : entriesTriggered
-              }${pricePart}${C.reset}`,
+              `checked: ${entriesChecked}, triggered: ${entriesTriggeredNext}${pricePart}${C.reset}`,
           );
 
-          if (
-            res?.triggered &&
-            Array.isArray(res?.triggers) &&
-            res.triggers.length
-          ) {
+          if (isTriggering) {
             const tvSymbol =
               res.tvSymbol || s?.config?.symbol || 'BTCUSDT';
             await routeTriggersToFollowers(
               s,
               tvSymbol,
               lastPrice,
-              res.triggers,
+              triggersToRoute,
             );
           }
         } catch (e) {

@@ -274,6 +274,10 @@ export default async function cuanterusRunner(strategy) {
     triggers,
     tvSymbol: tvUnified,
     lastPrice: currClose,
+    // Open time (ms) of the working-timeframe bar this decision came from.
+    // The runner uses it to route at most one trigger per (bar, side) — this
+    // engine is stateless, so the same cross otherwise re-fires every tick.
+    barTs: ts,
     debug,
   };
 }
