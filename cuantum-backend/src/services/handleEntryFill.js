@@ -16,16 +16,37 @@ const C = {
 
 const DBG = (process.env.CUAN_DEBUG || 'false').toLowerCase() === 'true';
 
+/**
+ * Strict resolver for the TP rules that have a real engine implementation
+ * (services/watchFillAndPlaceTp.js). Returns null for everything else — notably
+ * `per_entry`, `aggregated` and unknown/garbage values — so the pre-existing code
+ * paths keep handling those exactly as they did before.
+ */
+function resolveTpEngineRule(value) {
+  const raw = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (raw === '3_level_tp' || raw === '3level_tp') return '3level_tp';
+  if (raw === '5_level_tp' || raw === '5level_tp') return '5level_tp';
+  if (raw === 'tp_ob') return 'tp_ob';
+  return null;
+}
+
 export async function handleEntryFill({
   ex, venue, symbol, side, orderId,
   pre, f, strategy, tp_rules,
   marginMode, hedgeMode,
   logPfx,
+  credentials,
+  tpOffsetPct,
+  slOffsetPct,
   // ---- injected dependencies ----
   _awaitFilled,
   _cancelPendingEntriesOfSide,
   _handlePerEntryTP,
   _placeImmediateReduceOnlyTpUnified,
+  _watchFillAndPlaceTp,
   _logTradeEvent,
   _noteFill,
   _maybeAdjustTpAfterN,
@@ -45,8 +66,56 @@ export async function handleEntryFill({
 
     if (Number.isFinite(avgFilledPx) && filledQty > 0) {
       const effectiveTpRules = tp_rules === 'aggregated' ? 'per_entry' : tp_rules;
+      const engineRule = resolveTpEngineRule(tp_rules);
 
-      if (effectiveTpRules === 'per_entry') {
+      if (engineRule) {
+        // tp_ob / 3level_tp / 5level_tp already have working implementations on the
+        // webhook path (services/watchFillAndPlaceTp.js: fib TP ladders, structural
+        // order-block plan, protective SL). Delegate instead of reimplementing —
+        // before this change these rules silently fell through to a single flat
+        // 0.2% TP, which is not what those strategies are designed to do.
+        //
+        // The entry order's `meta` carries the order-block context that
+        // resolveTpObPlan() reads (obTop/obBot/atr, rr, usePartial, partialPct...).
+        // The native V2 signal has no OB levels of its own, so when they are absent
+        // the tp_ob plan degrades to a 1R structural TP split by `partialPct`.
+        try {
+          if (typeof _watchFillAndPlaceTp !== 'function') {
+            throw new Error('_watchFillAndPlaceTp dependency was not injected');
+          }
+          const engineTpOffset = Number(tpOffsetPct);
+          const engineSlOffset = Number(slOffsetPct);
+          await _watchFillAndPlaceTp({
+            venue,
+            credentials,
+            symbol,
+            side,
+            orderId: String(orderId),
+            entryPrice: avgFilledPx,
+            qty: filledQty,
+            hedgeMode: !!hedgeMode,
+            marginMode: marginMode || 'cross',
+            logPfx,
+            followerId: f?._id,
+            strategyId: strategy?._id,
+            tpRules: engineRule,
+            tpOffsetPct:
+              Number.isFinite(engineTpOffset) && engineTpOffset > 0
+                ? engineTpOffset
+                : 0.002,
+            slOffsetPct:
+              Number.isFinite(engineSlOffset) && engineSlOffset > 0
+                ? engineSlOffset
+                : null,
+          });
+        } catch (eEngine) {
+          // Error isolation: a TP failure must not take down the fill handler or
+          // prevent the entry order from being marked filled below.
+          console.error(
+            `${C.red}[TP/${engineRule}][follower=${f?._id}] ${eEngine.message}${C.reset}`,
+          );
+        }
+      } else if (effectiveTpRules === 'per_entry') {
         let entryDoc = null;
         try {
           entryDoc = await _Order.findOne({ venueOrderId: String(orderId) }).lean();

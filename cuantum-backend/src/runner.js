@@ -77,6 +77,55 @@ export function isRunnerPaused() {
 const f2 = (n) => (Number(n) || 0).toFixed(2);
 const f6 = (n) => (Number(n) || 0).toFixed(6);
 
+// Resolve the TP offset used for a follower+strategy: an explicit follower
+// override (takeProfitPct, expressed as a percent) wins, then the strategy's own
+// config.tpOffsetPct, then the historical 0.2% default. Values >= 1 are treated as
+// percent and divided by 100, mirroring normalizePercentValue() in watchFillAndPlaceTp.
+function resolveTpOffsetPct(f, strategy) {
+  const followerPct = Number(f?.takeProfitPct);
+  if (Number.isFinite(followerPct) && followerPct > 0) return followerPct / 100;
+
+  const cfg = strategy?.config || {};
+  const raw = Number(cfg.tpOffsetPct ?? cfg.tp_offset_pct ?? cfg.tpOffsetpct);
+  if (!Number.isFinite(raw) || raw <= 0) return 0.002;
+  return raw >= 1 ? raw / 100 : raw;
+}
+
+// Order-block context for the tp_ob engine. resolveTpObPlan() in
+// services/watchFillAndPlaceTp.js reads these off the entry order's `meta`; the
+// native V2 signal has no OB levels of its own, so only defined strategy-config
+// values are forwarded and the plan degrades gracefully when none are present.
+function obContextFromConfig(cfg = {}) {
+  const num = (keys) => {
+    for (const k of keys) {
+      const v = cfg[k];
+      if (v === undefined || v === null || v === '') continue;
+      const n = Number(v);
+      if (Number.isFinite(n)) return n;
+    }
+    return undefined;
+  };
+
+  const meta = {};
+  const obTop = num(['obTop', 'ob_top']);
+  if (obTop !== undefined) meta.obTop = obTop;
+  const obBot = num(['obBot', 'ob_bot']);
+  if (obBot !== undefined) meta.obBot = obBot;
+  const atr = num(['atr', 'atrValue', 'atr_val']);
+  if (atr !== undefined) meta.atr = atr;
+  const rr = num(['rr', 'i_rr']);
+  if (rr !== undefined) meta.rr = rr;
+  const slBuffer = num(['slBuffer', 'sl_buffer']);
+  if (slBuffer !== undefined) meta.slBuffer = slBuffer;
+  const structureTp = num(['structureTp', 'structureTP']);
+  if (structureTp !== undefined) meta.structureTp = structureTp;
+  const partialPct = num(['partialPct', 'partial_pct']);
+  if (partialPct !== undefined) meta.partialPct = partialPct;
+  if (cfg.usePartial !== undefined) meta.usePartial = cfg.usePartial;
+
+  return meta;
+}
+
 // ---------------- Shared helpers ----------------
 
 async function awaitFilled(
@@ -728,6 +777,15 @@ export async function routeTriggersToFollowers(
         });
         await loadMarkets(ex);
 
+        // Credentials for the delegated TP engines (watchFillAndPlaceTp builds its
+        // own ccxt client). Same account as `ex`, passed separately so the injected
+        // dependency matches the webhook call signature exactly.
+        const credentials = {
+          apiKey: exAcc.apiKey,
+          apiSecret: exAcc.apiSecret,
+          apiPass: exAcc.apiPass,
+        };
+
         const baseSym =
           f.symbolOverride ||
           strategyTvSymbol ||
@@ -884,6 +942,13 @@ export async function routeTriggersToFollowers(
           }
         }
 
+        const tp_rules =
+          f.tp_rules ||
+          strategy.tp_rules ||
+          strategy.config?.tp_rules ||
+          'per_entry';
+        const tpOffsetPct = resolveTpOffsetPct(f, strategy);
+
         await Order.create({
           follower: f._id,
           signal: `native-${Date.now()}-${side}`,
@@ -899,7 +964,14 @@ export async function routeTriggersToFollowers(
           status: 'submitted',
           tag: 'entry',
           meta: {
-            tpOffsetPct: f.takeProfitPct ? (f.takeProfitPct / 100) : 0.002, // Store intended TP offset (default 0.2%)
+            // Intended TP offset: follower override, else the strategy's own
+            // config.tpOffsetPct (previously ignored on this path, which always
+            // wrote 0.002), else 0.2%.
+            tpOffsetPct,
+            // Which TP engine owns this entry — consumed by the delegated engines
+            // and by tpMaintenance.rebuildTpAfterRestart().
+            tpRules: tp_rules,
+            ...obContextFromConfig(strategy.config),
           }
         });
 
@@ -913,10 +985,11 @@ export async function routeTriggersToFollowers(
         try {
           const orderId = ord?.id || ord?.orderId;
           if (orderId) {
-            const tp_rules = f.tp_rules || strategy.tp_rules || strategy.config?.tp_rules || 'per_entry';
             handleEntryFill({
               ex, venue, symbol, side, orderId: String(orderId),
               pre, f, strategy, tp_rules,
+              credentials,
+              tpOffsetPct,
               marginMode: f.marginMode || 'cross',
               hedgeMode: !!f.hedgeMode,
               logPfx,
@@ -924,6 +997,7 @@ export async function routeTriggersToFollowers(
               _cancelPendingEntriesOfSide: cancelPendingEntriesOfSide,
               _handlePerEntryTP: handlePerEntryTP,
               _placeImmediateReduceOnlyTpUnified: placeImmediateReduceOnlyTpUnified,
+              _watchFillAndPlaceTp: watchFillAndPlaceTp,
               _logTradeEvent: logTradeEvent,
               _noteFill: noteFill,
               _maybeAdjustTpAfterN: maybeAdjustTpAfterN,
