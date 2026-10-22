@@ -276,7 +276,7 @@ export default function StrategiesPage() {
                   </div>
 
                   <Link
-                    href={`/bots/new?strategyId=${s._id}`}
+                    href={`/strategies/${s._id}`}
                     className="mt-4 btn-primary small w-fit text-center px-6 py-2 rounded-full bg-[#B6F26F] text-black font-semibold hover:opacity-90"
                   >
                     Details
