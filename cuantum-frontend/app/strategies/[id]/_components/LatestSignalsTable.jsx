@@ -113,6 +113,7 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
   const [err, setErr] = useState(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [typeFilter, setTypeFilter] = useState("");
+  const [hideHeartbeats, setHideHeartbeats] = useState(false);
   const [fetchedAt, setFetchedAt] = useState(null);
   const alive = useRef(true);
 
@@ -123,6 +124,7 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
       try {
         const qs = new URLSearchParams({ limit: String(limit) });
         if (typeFilter) qs.set("type", typeFilter);
+        if (hideHeartbeats) qs.set("heartbeat", "hide");
         const res = await apiGet(`/api/strategy/${strategyId}/signals?${qs}`);
         if (!alive.current) return;
         setRows(Array.isArray(res?.data) ? res.data : []);
@@ -138,7 +140,7 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
         setRefreshing(false);
       }
     },
-    [strategyId, limit, typeFilter],
+    [strategyId, limit, typeFilter, hideHeartbeats],
   );
 
   useEffect(() => {
@@ -160,7 +162,7 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
 
   const typeOptions = useMemo(() => {
     const present = Array.from(new Set(rows.map((r) => r.type).filter(Boolean)));
-    return ["entry", "lay", "recenter", "close", "tp", "sl", "cancel", "skip"].filter(
+    return ["entry", "lay", "recenter", "close", "tp", "sl", "cancel", "skip", "signal"].filter(
       (t) => present.includes(t) || typeFilter === t,
     );
   }, [rows, typeFilter]);
@@ -182,6 +184,15 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {meta?.lastSignalAt && (
+            <span
+              className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-gray-500"
+              title="Newest engine row for this strategy — a fresh heartbeat means the runner is evaluating it"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#B6F26F] animate-pulse" />
+              engine {fmtAgo(meta.lastSignalAt)}
+            </span>
+          )}
           {fetchedAt && (
             <span className="hidden sm:inline text-[11px] text-gray-500">
               updated {fmtAgo(fetchedAt)}
@@ -236,9 +247,10 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
                     <div className="text-gray-400">No signals recorded for this strategy yet.</div>
                     <div className="text-xs text-gray-600 mt-1 max-w-xl mx-auto">
                       A row is written when the engine acts on a new bar — entry, grid lay/recenter,
-                      close or a blocked lay (skip). A strategy that has not triggered yet, or one
-                      whose engine is idle, stays empty. Signals logged while no live follower is
-                      attached appear as <span className="text-gray-500">signal only</span>.
+                      close or a blocked lay (skip). While the strategy has no live follower the
+                      runner also logs a periodic{" "}
+                      <span className="text-gray-500">heartbeat</span> so you can see it is running
+                      (dry run, no orders). A strategy the runner has not evaluated yet stays empty.
                     </div>
                   </td>
                 </tr>
@@ -257,13 +269,23 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
                       </span>
                     </td>
                     <td className="px-2.5 py-2.5">
-                      <span
-                        className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold uppercase tracking-wide ${typeStyle(
-                          r.type,
-                        )}`}
-                      >
-                        {r.type || "signal"}
-                      </span>
+                      {r.meta?.heartbeat ? (
+                        <span
+                          title="Liveness row — the engine evaluated the market with no live follower attached (dry run, no orders)"
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-sky-500/30 bg-sky-500/10 text-[10px] font-semibold uppercase tracking-wide text-sky-300 whitespace-nowrap"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-pulse" />
+                          heartbeat
+                        </span>
+                      ) : (
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold uppercase tracking-wide ${typeStyle(
+                            r.type,
+                          )}`}
+                        >
+                          {r.type || "signal"}
+                        </span>
+                      )}
                     </td>
                     <td className="px-2.5 py-2.5 text-xs">
                       <SideCell side={r.side} />
@@ -311,6 +333,15 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
                 </option>
               ))}
             </select>
+            <label className="flex items-center gap-1.5 text-[11px] text-gray-500 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={hideHeartbeats}
+                onChange={(e) => setHideHeartbeats(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#B6F26F]"
+              />
+              Hide heartbeats
+            </label>
           </div>
 
           <div className="flex items-center gap-3">

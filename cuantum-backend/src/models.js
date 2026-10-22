@@ -165,6 +165,9 @@ FollowerSchema.virtual('symbol')
   .set(function (v) { this.symbolOverride = v || ''; });
 
 FollowerSchema.index({ user: 1, strategy: 1 });
+// Live-follower lookup used by the runner every loop to decide which
+// strategies are dry-run only (see liveFollowerStrategyIdSet in runner.js).
+FollowerSchema.index({ enabled: 1, live: 1, strategy: 1 });
 
 export const Follower =
   mongoose.models.Follower || mongoose.model('Follower', FollowerSchema);
@@ -201,11 +204,17 @@ const SignalSchema = new Schema(
     detail: { type: String }, // short human string rendered in the UI table
     meta: { type: Schema.Types.Mixed, default: {} },
     payload: { type: Schema.Types.Mixed },
+    // Retention marker set ONLY on liveness heartbeat rows (meta.heartbeat).
+    // The TTL index below expires heartbeat rows; real signal rows leave this
+    // unset and are never touched (TTL ignores missing/non-date fields).
+    heartbeatExpireAt: { type: Date },
   },
   { timestamps: true }
 );
 
 SignalSchema.index({ strategy: 1, createdAt: -1 });
+// Retention for the periodic dry-run heartbeat rows only.
+SignalSchema.index({ heartbeatExpireAt: 1 }, { expireAfterSeconds: 0 });
 
 export const Signal =
   mongoose.models.Signal || mongoose.model('Signal', SignalSchema);

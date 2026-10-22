@@ -31,10 +31,17 @@ router.get('/strategy/:id/signals', tryAuth, async (req, res) => {
     const skip = Math.max(0, Number(req.query.skip) || 0);
     const type = String(req.query.type || '').trim();
     const mode = String(req.query.mode || '').trim();
+    // Liveness heartbeat rows (meta.heartbeat) are included by default — they
+    // keep the table fresh for strategies with no live follower. Callers can
+    // request only real engine decisions with ?heartbeat=hide, or just the
+    // liveness stream with ?heartbeat=only.
+    const heartbeat = String(req.query.heartbeat || '').trim();
 
     const filter = { strategy: id };
     if (type) filter.type = type;
     if (mode === 'live' || mode === 'signal-only') filter.mode = mode;
+    if (heartbeat === 'hide') filter['meta.heartbeat'] = { $ne: true };
+    else if (heartbeat === 'only') filter['meta.heartbeat'] = true;
 
     const [rows, total] = await Promise.all([
       Signal.find(filter)

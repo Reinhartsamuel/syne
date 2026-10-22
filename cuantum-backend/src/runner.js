@@ -44,8 +44,12 @@ import {
   recordSignals,
   triggerSignalRows,
   gridEventSignalRows,
+  heartbeatSignalRow,
+  heartbeatDue,
   liveFollowerCount,
   skipAlreadyRecorded,
+  fmtPrice,
+  fmtPct,
 } from './services/signalLog.js';
 import { watchFillAndPlaceTp } from './services/watchFillAndPlaceTp.js';
 
@@ -1117,16 +1121,58 @@ async function runGridSignalPreview(strategy, prevState) {
     rows.push(row);
   }
 
-  const written = await recordSignals(strategy, rows, { mode: 'signal-only' });
+  let written = await recordSignals(strategy, rows, { mode: 'signal-only' });
 
+  // Dry-run liveness: when the engine produced no actionable event this tick
+  // (grid holding, or flat awaiting a lay), still record a heartbeat so the
+  // strategy detail page shows it is running. Throttled via signalHeartbeatAt.
+  if (!written && heartbeatDue(prevState?.json?.signalHeartbeatAt)) {
+    const activeLevels =
+      grid?.active && Array.isArray(grid.levels) ? grid.levels.length : 0;
+    const atrFrac = Number(grid?.atrFrac);
+    const detail = activeLevels
+      ? `grid holding · ${activeLevels} leg(s) · base ${fmtPrice(grid.base)} · ATR ${fmtPct(atrFrac)}`
+      : 'grid flat · awaiting lay';
+    written += await recordSignals(
+      strategy,
+      [
+        heartbeatSignalRow({
+          source: GRID_SOURCE,
+          side:
+            cfg.mode === 'long'
+              ? 'buy'
+              : cfg.mode === 'short'
+                ? 'sell'
+                : undefined,
+          price: ctx.close,
+          symbol,
+          timeframe: cfg.atrTf,
+          venue,
+          barTs: ctx.barTs,
+          detail,
+          meta: {
+            engine: 'grid_atr',
+            active: activeLevels > 0,
+            levels: activeLevels,
+            base: Number.isFinite(Number(grid?.base)) ? Number(grid.base) : null,
+            atrFrac: Number.isFinite(atrFrac) ? atrFrac : null,
+            close: Number.isFinite(Number(ctx.close)) ? Number(ctx.close) : null,
+            barTs: ctx.barTs,
+          },
+        }),
+      ],
+      { mode: 'signal-only' },
+    );
+  }
+
+  const previewSet = {
+    [`json.venues.${venue}.gridPreview`]: grid,
+    lastHeartbeat: new Date(),
+  };
+  if (written) previewSet['json.signalHeartbeatAt'] = Date.now();
   await StrategyState.updateOne(
     { strategyId: strategy._id },
-    {
-      $set: {
-        [`json.venues.${venue}.gridPreview`]: grid,
-        lastHeartbeat: new Date(),
-      },
-    },
+    { $set: previewSet },
     { upsert: true },
   );
 
@@ -1574,6 +1620,28 @@ async function enforceHedgeModeForAllFollowers() {
   console.log(`${C.yellow}[Runner] hedge mode enforcement completed${C.reset}`);
 }
 
+/**
+ * Strategy ids that currently have at least one enabled + live follower.
+ * Index-backed (Follower {enabled,live,strategy}) and cached for a few seconds
+ * so the runner loop does not re-scan Follower on every ~5s tick. Empty set on
+ * error (fail toward dry-run heartbeats, which route nothing).
+ */
+const LIVE_IDS_CACHE_MS = 10_000;
+let _liveIdsCache = { at: 0, set: new Set() };
+async function liveFollowerStrategyIdSet() {
+  const now = Date.now();
+  if (now - _liveIdsCache.at < LIVE_IDS_CACHE_MS) return _liveIdsCache.set;
+  try {
+    const ids = await Follower.find({ enabled: true, live: true }).distinct(
+      'strategy',
+    );
+    _liveIdsCache = { at: now, set: new Set(ids.map((id) => String(id))) };
+    return _liveIdsCache.set;
+  } catch {
+    return new Set();
+  }
+}
+
 export async function startRunner() {
   console.log(
     `${C.cyan}[Runner] starting... (PAUSED=${RUNNER_PAUSED})${C.reset}`,
@@ -1612,6 +1680,11 @@ export async function startRunner() {
 
       const nowIso = new Date().toISOString();
 
+      // Strategies with an enabled + live follower (routed for real). Every
+      // other active strategy runs dry-run only and gets a liveness heartbeat
+      // row so the dashboard can show it is running.
+      const liveIds = await liveFollowerStrategyIdSet();
+
       // === V2 LEGACY ===
       const v2Nodes = await Strategy.find({
         source: 'node_cuanterus_v2',
@@ -1620,6 +1693,7 @@ export async function startRunner() {
 
       for (const s of v2Nodes) {
         try {
+          const hasLiveFollower = liveIds.has(String(s._id));
           const st = await StrategyState.findOne({
             strategyId: s._id,
           }).lean();
@@ -1711,6 +1785,32 @@ export async function startRunner() {
                 label: 'EMA cross',
               }),
               { mode: liveFollowers > 0 ? 'live' : 'signal-only' },
+            );
+          } else if (
+            !hasLiveFollower &&
+            heartbeatDue(st?.json?.signalHeartbeatAt)
+          ) {
+            // Dry-run liveness: nothing was triggered and no live follower is
+            // attached, so nothing routes. Record a heartbeat row anyway so the
+            // strategy detail page shows the engine is running (no orders).
+            await recordSignals(
+              s,
+              [
+                heartbeatSignalRow({
+                  source: s.source,
+                  price: lastPrice,
+                  symbol: sym === '—' ? undefined : sym,
+                  timeframe: tf === '—' ? undefined : tf,
+                  barTs,
+                  detail: `engine scanning · ${sym} ${tf} · no trigger this bar`,
+                  meta: { engine: 'v2', price: lastPrice, barTs, entriesChecked },
+                }),
+              ],
+              { mode: 'signal-only' },
+            );
+            await StrategyState.updateOne(
+              { strategyId: s._id },
+              { $set: { 'json.signalHeartbeatAt': Date.now() } },
             );
           }
         } catch (e) {

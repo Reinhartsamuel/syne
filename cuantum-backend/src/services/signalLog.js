@@ -24,6 +24,25 @@ import { Signal, Follower } from '../models.js';
 const MAX_DETAIL_LENGTH = 200;
 const MAX_ROWS_PER_CALL = 32;
 
+// Liveness cadence: while a strategy has NO live follower its engine still
+// records a heartbeat row this often, so the strategy detail page always has a
+// fresh "latest signal" and users can verify the engine is running (dry run —
+// nothing is routed). Env-tunable, floored at 10s.
+export const SIGNAL_HEARTBEAT_MS = Math.max(
+  10_000,
+  Number(process.env.SIGNAL_HEARTBEAT_MS || 60_000) || 60_000,
+);
+
+// How long a liveness heartbeat row is kept before the Signal TTL index
+// removes it (7 days by default). Only heartbeat rows carry
+// `heartbeatExpireAt`, so real signal rows are never expired. Env-tunable.
+export const SIGNAL_HEARTBEAT_RETENTION_MS = Math.max(
+  60_000,
+  Number(
+    process.env.SIGNAL_HEARTBEAT_RETENTION_MS || 7 * 24 * 60 * 60 * 1000,
+  ) || 7 * 24 * 60 * 60 * 1000,
+);
+
 const SIGNAL_TYPES = new Set([
   'entry',
   'lay',
@@ -91,7 +110,8 @@ export function buildSignalRow(strategy, row) {
   const detail = toStr(row.detail, MAX_DETAIL_LENGTH);
   const price = toNum(row.price);
   if (price === undefined && !detail) return null; // nothing worth showing
-  return {
+  const meta = row.meta && typeof row.meta === 'object' ? row.meta : {};
+  const doc = {
     strategy,
     source: toStr(row.source, 40),
     type,
@@ -104,8 +124,15 @@ export function buildSignalRow(strategy, row) {
     barTs: toNum(row.barTs),
     mode: row.mode === 'live' ? 'live' : 'signal-only',
     detail,
-    meta: row.meta && typeof row.meta === 'object' ? row.meta : {},
+    meta,
   };
+  // Liveness heartbeats are retained only briefly: the TTL index on
+  // `heartbeatExpireAt` removes them, while real signal rows (field unset)
+  // are never expired.
+  if (meta.heartbeat) {
+    doc.heartbeatExpireAt = new Date(Date.now() + SIGNAL_HEARTBEAT_RETENTION_MS);
+  }
+  return doc;
 }
 
 /**
@@ -200,6 +227,49 @@ export function gridEventSignalRows(events, ctx = {}) {
     }
   }
   return rows;
+}
+
+/**
+ * One liveness row: the engine evaluated the market but no live follower was
+ * there to route to. Keeps the "Latest signals" table fresh so the detail page
+ * can show the strategy is running even before it is funded (dry run — no
+ * orders are ever placed). `meta.heartbeat = true` lets the UI render it apart
+ * from a real signal row.
+ *
+ * @param {object} info { source, side, price, symbol, timeframe, venue,
+ *   barTs, detail, meta }
+ * @returns {object|null} row for recordSignals(), or null without detail
+ */
+export function heartbeatSignalRow(info = {}) {
+  const detail = toStr(info.detail, MAX_DETAIL_LENGTH);
+  if (!detail) return null;
+  return {
+    source: toStr(info.source, 40),
+    type: 'signal',
+    side: normalizeSide(info.side),
+    price: toNum(info.price),
+    symbol: toStr(info.symbol, 32),
+    timeframe: toStr(info.timeframe, 8),
+    venue: toStr(info.venue, 16),
+    barTs: toNum(info.barTs),
+    detail,
+    meta: {
+      heartbeat: true,
+      ...(info.meta && typeof info.meta === 'object' ? info.meta : {}),
+    },
+  };
+}
+
+/**
+ * Throttle gate for `heartbeatSignalRow`. The runner stores the last heartbeat
+ * ts per strategy (StrategyState.json.signalHeartbeatAt) so a restart does not
+ * re-emit and each live loop does not spam rows.
+ *
+ * @param {number} prevTs last heartbeat timestamp (ms), 0/undefined if never
+ * @param {number} [now]
+ */
+export function heartbeatDue(prevTs, now = Date.now()) {
+  return now - (Number(prevTs) || 0) >= SIGNAL_HEARTBEAT_MS;
 }
 
 /** Live (= enabled + live) follower count; 0 on any error. */
@@ -303,6 +373,10 @@ export default {
   buildSignalRow,
   triggerSignalRows,
   gridEventSignalRows,
+  heartbeatSignalRow,
+  heartbeatDue,
+  SIGNAL_HEARTBEAT_MS,
+  SIGNAL_HEARTBEAT_RETENTION_MS,
   recordSignals,
   liveFollowerCount,
   skipAlreadyRecorded,

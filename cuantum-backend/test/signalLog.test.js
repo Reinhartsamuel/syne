@@ -13,6 +13,9 @@ import {
   buildSignalRow,
   triggerSignalRows,
   gridEventSignalRows,
+  heartbeatSignalRow,
+  heartbeatDue,
+  SIGNAL_HEARTBEAT_MS,
   toPublicSignal,
   normalizeSide,
   fmtPrice,
@@ -131,6 +134,71 @@ describe('gridEventSignalRows', () => {
   });
 });
 
+describe('heartbeatSignalRow', () => {
+  it('builds a signal-only liveness row tagged in meta', () => {
+    const row = heartbeatSignalRow({
+      source: 'cuanterus_grid_atr',
+      side: 'buy',
+      price: 92000,
+      symbol: 'BTC/USDT:USDT',
+      timeframe: '4h',
+      venue: 'binance',
+      barTs: 123,
+      detail: 'grid holding · 4 leg(s)',
+      meta: { engine: 'grid_atr' },
+    });
+    assert.equal(row.type, 'signal');
+    assert.equal(row.side, 'buy');
+    assert.equal(row.price, 92000);
+    assert.equal(row.meta.heartbeat, true);
+    assert.equal(row.meta.engine, 'grid_atr');
+    assert.match(row.detail, /grid holding/);
+  });
+
+  it('returns null without a detail string', () => {
+    assert.equal(heartbeatSignalRow({ price: 1 }), null);
+    assert.equal(heartbeatSignalRow({}), null);
+  });
+
+  it('survives buildSignalRow as a signal-only heartbeat row', () => {
+    const doc = buildSignalRow('68c79fa9084d59bf78747a9f', {
+      ...heartbeatSignalRow({ price: 1, detail: 'hb', meta: { engine: 'v2' } }),
+      mode: 'signal-only',
+    });
+    assert.equal(doc.type, 'signal');
+    assert.equal(doc.meta.heartbeat, true);
+    assert.equal(doc.meta.engine, 'v2');
+    assert.equal(doc.mode, 'signal-only');
+    // TTL marker is set only on heartbeat rows (drives the Signal TTL index).
+    assert.ok(doc.heartbeatExpireAt instanceof Date);
+    assert.ok(doc.heartbeatExpireAt.getTime() > Date.now());
+  });
+
+  it('does not stamp the TTL marker on regular signal rows', () => {
+    const doc = buildSignalRow('68c79fa9084d59bf78747a9f', {
+      type: 'entry',
+      price: 10,
+      detail: 'x',
+    });
+    assert.equal(doc.heartbeatExpireAt, undefined);
+  });
+});
+
+describe('heartbeatDue', () => {
+  const now = 1_000_000_000;
+
+  it('is due only after the configured interval', () => {
+    assert.equal(heartbeatDue(now - SIGNAL_HEARTBEAT_MS, now), true);
+    assert.equal(heartbeatDue(now - SIGNAL_HEARTBEAT_MS + 1, now), false);
+  });
+
+  it('treats a never-emitted strategy (0/undefined) as due', () => {
+    assert.equal(heartbeatDue(0, now), true);
+    assert.equal(heartbeatDue(undefined, now), true);
+    assert.equal(heartbeatDue(null, now), true);
+  });
+});
+
 describe('buildSignalRow', () => {
   const strategyId = '68c79fa9084d59bf78747a9f';
 
@@ -189,6 +257,7 @@ describe('toPublicSignal', () => {
       detail: '4 leg(s)',
       meta: { levels: 4 },
       payload: { secret: 'nope' },
+      heartbeatExpireAt: new Date(),
     });
     assert.equal(out.id, 'abc');
     assert.equal(out.ts, '2026-10-22T08:00:00.000Z');
@@ -196,6 +265,7 @@ describe('toPublicSignal', () => {
     assert.equal(out.qty, null);
     assert.equal(out.meta.levels, 4);
     assert.equal(out.payload, undefined);
+    assert.equal(out.heartbeatExpireAt, undefined);
     assert.equal(out.mode, 'signal-only');
   });
 
