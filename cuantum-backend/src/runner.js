@@ -4,6 +4,15 @@ import { Strategy, StrategyState, Follower, Order, User } from './models.js';
 import cuanterusRunner from './sources/cuanterusV2.js';
 import { UserCredit } from './models.js';
 import { handlePerEntryTP } from './services/tpManager.perEntry.js';
+import {
+  GRID_SOURCE,
+  atrWilder,
+  ema,
+  normalizeGridCfg,
+  normalizeGridState,
+  gridStep,
+  resolveLegStatus,
+} from './sources/gridAtr.js';
 
 // src/runner.js (top imports)
 import {
@@ -16,6 +25,7 @@ import {
   placeLimitUnified,
   preCheckAndRound,
   placeImmediateReduceOnlyTpUnified,
+  placeImmediateReduceOnlySlUnified,
 } from './adapters/ccxtUnified.js';
 
 
@@ -1038,6 +1048,378 @@ export async function routeTriggersToFollowers(
   }
 }
 
+// ================= ATR GRID (cuanterus_grid_atr) =================
+// Volatility-scaled multi-leg ladder: ATR(N) on a reference TF sets the leg
+// spacing; per-leg TP/SL offsets are ATR fractions computed at lay time.
+// Decision logic lives in the pure module src/sources/gridAtr.js; this section
+// owns persistence (StrategyState.json.venues[venue].grid), order routing and
+// reconciliation against Order docs.
+//
+// Safety model:
+//   - Only strategies with source=GRID_SOURCE are scanned here; V2/V3 paths
+//     are untouched.
+//   - No orders are placed unless the strategy has live+enabled followers
+//     (Follower.enabled=true, live=true, funded exchangeAccount). All other
+//     time the section is read-only (context fetch + state bookkeeping).
+//   - Leg sizing is NOT wallet-based (unlike V2's full-position sizing): each
+//     leg is capped by cfg.qtyPerLevelUsd and by cfg.maxGridNotionalUsd /
+//     nLegs. With neither cap set the ladder is skipped (fail-closed).
+//   - Daily recenter budget (maxRecenters) + per-follower drawdown/credit
+//     checks (reused below) bound whipsaw loss.
+//   - Orders are post-only limits: a leg that has already been crossed by the
+//     market is skipped instead of being chased with a marketable order.
+
+/** ATR-TF market context for one venue: last CLOSED bar + Wilder ATR + EMAs. */
+async function getGridAtrContext(ref, venue, symbol, cfg) {
+  const cacheKey = `grid:${venue}:${symbol}:${cfg.atrTf}`;
+  if (globalOhlcCache.data[cacheKey]) return globalOhlcCache.data[cacheKey];
+
+  const promise = (async () => {
+    const need =
+      Math.max(cfg.atrPeriod, cfg.trendEmaFast, cfg.trendEmaSlow) + 6;
+    const o = await ref.fetchOHLCV(symbol, cfg.atrTf, undefined, need);
+    if (!o || o.length < cfg.atrPeriod + 1) {
+      throw new Error(`not-enough-${cfg.atrTf}-candles (${venue})`);
+    }
+    // o[o.length - 1] is the forming bar — decide on the last CLOSED bar only.
+    const closed = o.slice(0, -1);
+    const last = closed[closed.length - 1];
+    const atr = atrWilder(closed, cfg.atrPeriod);
+    if (!Number.isFinite(atr) || atr <= 0) {
+      throw new Error(`zero-atr (${venue} ${cfg.atrTf})`);
+    }
+    const closes = closed.map((b) => b[4]);
+    const ctx = {
+      barTs: last[0],
+      close: last[4],
+      atr,
+      atrFrac: atr / last[4],
+    };
+    if (cfg.trendEmaSlow > 0) ctx.emaSlow = ema(closes, cfg.trendEmaSlow);
+    if (cfg.trendEmaFast > 0) ctx.emaFast = ema(closes, cfg.trendEmaFast);
+    return ctx;
+  })();
+
+  globalOhlcCache.data[cacheKey] = promise;
+  return promise;
+}
+
+/**
+ * Update leg statuses from Order docs (single source of truth).
+ * Only touches legs of the CURRENT base (meta.grid.base), so stale docs from
+ * an older base (whose TP/SL may still be open) are never mixed in.
+ */
+async function reconcileGridLegs(strategy, venue, grid, limit = 300) {
+  if (!grid.active || !grid.levels.length || !grid.base) return;
+  const open = grid.levels.filter((l) =>
+    ['pending', 'filled'].includes(l.status)
+  );
+  if (!open.length) return;
+
+  const docs = await Order.find({
+    strategy: strategy._id,
+    'meta.grid.venue': venue,
+    'meta.grid.base': grid.base,
+    'meta.grid.leg': { $in: open.map((l) => l.leg) },
+  })
+    .select('venueOrderId status tag meta')
+    .lean()
+    .limit(limit);
+  if (!docs.length) return;
+
+  const byLeg = new Map();
+  for (const d of docs) {
+    const leg = Number(d.meta?.grid?.leg) || 0;
+    if (!open.some((l) => l.leg === leg)) continue;
+    if (!byLeg.has(leg)) {
+      byLeg.set(leg, { entryDocs: [], tpDocs: [], slDocs: [] });
+    }
+    const g = byLeg.get(leg);
+    if (d.tag === 'entry') g.entryDocs.push(d);
+    else if (d.tag === 'tp') g.tpDocs.push(d);
+    else if (d.tag === 'sl') g.slDocs.push(d);
+  }
+
+  for (const l of open) {
+    const g = byLeg.get(l.leg);
+    if (g) l.status = resolveLegStatus(g);
+  }
+}
+
+/**
+ * Cancel the PENDING grid entry orders (and their linked TP/SL, if any) for
+ * one venue before a fresh lay / recenter. `openOrders` is the PREVIOUS
+ * venue grid state's { followerId: { leg: venueOrderId } } map.
+ */
+async function cancelGridOpenEntries(strategy, venue, openOrders, followers) {
+  const byFol = openOrders && typeof openOrders === 'object' ? openOrders : {};
+  const fols = followers.filter(
+    (f) => byFol[String(f._id)] && String(f.exchangeAccount?.venue || '').toLowerCase() === venue
+  );
+  for (const f of fols) {
+    const map = byFol[String(f._id)] || {};
+    const ids = [...new Set(Object.values(map).filter(Boolean))];
+    if (!ids.length) continue;
+    const exAcc = f.exchangeAccount;
+    if (!exAcc) continue;
+    try {
+      const ex = getClient(venue, {
+        apiKey: exAcc.apiKey,
+        apiSecret: exAcc.apiSecret,
+        apiPass: exAcc.apiPass,
+      });
+      await loadMarkets(ex);
+      const symbol = resolveMarketSymbol(
+        ex,
+        venue,
+        strategy.config?.symbol || strategy.config?.tvSymbol || 'BTCUSDT',
+      );
+      // Already-canceled entries are excluded so a repeated tick (fail-safe
+      // re-runs on every loop while the budget skip persists) is a no-op.
+      const entries = await Order.find({
+        strategy: strategy._id,
+        venueOrderId: { $in: ids },
+        tag: 'entry',
+        status: { $ne: 'canceled' },
+      }).lean();
+      for (const e of entries) {
+        try {
+          await ex.cancelOrder(e.venueOrderId, symbol, undefined);
+        } catch (_) {
+          /* already filled or gone — fine */
+        }
+        await Order.updateOne(
+          { _id: e._id },
+          { $set: { status: 'canceled' } },
+        );
+        // linked TP (if one was ever placed for this entry)
+        if (e.linkedTp) {
+          const tp = await Order.findById(e.linkedTp).lean();
+          if (tp?.venueOrderId) {
+            try {
+              await ex.cancelOrder(tp.venueOrderId, symbol, undefined);
+            } catch (_) {}
+            await Order.updateOne(
+              { _id: tp._id },
+              { $set: { status: 'canceled' } },
+            );
+          }
+        }
+        // linked SL docs
+        const sls = await Order.find({
+          strategy: strategy._id,
+          tag: 'sl',
+          'meta.linkedEntryId': String(e.venueOrderId),
+        })
+          .select('venueOrderId')
+          .lean();
+        for (const sl of sls) {
+          if (!sl.venueOrderId) continue;
+          try {
+            await ex.cancelOrder(sl.venueOrderId, symbol, undefined);
+          } catch (_) {}
+          await Order.updateOne({ _id: sl._id }, { $set: { status: 'canceled' } });
+        }
+      }
+      console.log(
+        `${C.yellow}[Grid][${venue}] ${strategy.name} canceled ${entries.length} stale entry order(s) for follower=${f._id}${C.reset}`,
+      );
+    } catch (e) {
+      console.error(
+        `${C.red}[Grid][${venue}] ${strategy.name} cancel error: ${e.message}${C.reset}`,
+      );
+    }
+  }
+}
+
+/**
+ * Place the fresh ladder for every live follower of this strategy on this
+ * venue. Per-leg notional sizing (see safety model above). Records
+ * venueOrderIds in `grid.openOrders` for later cancel/reconcile.
+ */
+async function placeGridLadder(strategy, venue, symbol, legs, grid, cfg, followers) {
+  const nLegs = legs.length;
+  const capMax = cfg.maxGridNotionalUsd > 0 ? cfg.maxGridNotionalUsd : 0;
+  const perLegUsd =
+    capMax > 0 ? Math.min(capMax / nLegs, cfg.qtyPerLevelUsd > 0 ? cfg.qtyPerLevelUsd : Infinity) : 0;
+
+  if (!(perLegUsd > 0)) {
+    console.log(
+      `${C.yellow}[Grid][${venue}] ${strategy.name} SKIP ladder — no notional cap set (maxGridNotionalUsd/qtyPerLevelUsd). Set a cap to enable ordering.${C.reset}`,
+    );
+    return;
+  }
+
+  const fols = followers.filter(
+    (f) => String(f.exchangeAccount?.venue || '').toLowerCase() === venue
+  );
+  for (const f of fols) {
+    const exAcc = f.exchangeAccount;
+    if (!exAcc) continue;
+    const logPfx = `[Grid][${venue}] follower=${f._id} `;
+
+    const creditBal = Number((await UserCredit.findOne({ user: f.user }).lean())?.balance || 0);
+    if (creditBal <= 0) {
+      console.log(`${C.yellow}[Grid][${venue}] ${f._id} skip — no credit${C.reset}`);
+      continue;
+    }
+
+    let ex;
+    try {
+      ex = getClient(venue, {
+        apiKey: exAcc.apiKey,
+        apiSecret: exAcc.apiSecret,
+        apiPass: exAcc.apiPass,
+      });
+      await loadMarkets(ex);
+      const mkt = ex.market(symbol);
+      if (!mkt) continue;
+
+      const leverage = Math.max(1, Math.min(125, Number(f.leverage || 1)));
+      const availUSD = await fetchAvailableUSD(ex, venue);
+      const isBybit = venue.includes('bybit');
+      const buffer = isBybit ? 0.9 : 0.95;
+      const walletCap = Math.min(Number(f.capitalUSD || 0), availUSD * buffer);
+      if (!(walletCap > 0)) {
+        console.log(`${C.yellow}${logPfx}skip — no wallet capital${C.reset}`);
+        continue;
+      }
+
+      // Market sanity: never place a post-only leg that is already crossed.
+      let lastPx = 0;
+      try {
+        lastPx = Number((await ex.fetchTicker(symbol))?.last || 0);
+      } catch (_) {}
+      if (!(lastPx > 0)) continue;
+
+      const placedByLeg = new Map();
+      for (const leg of legs) {
+        if (leg.side === 'buy' && leg.price > lastPx * 1.005) continue;
+        if (leg.side === 'sell' && leg.price < lastPx * 0.995) continue;
+
+        const qtyRaw = perLegUsd / leg.price;
+        const pre = preCheckAndRound(mkt, leg.price, qtyRaw, leverage, ex);
+        if (!pre.ok || pre.needWalletUSD > walletCap + 1e-9) continue;
+
+        await setTradingMode(ex, venue, symbol, {
+          leverage,
+          marginMode: f.marginMode || 'cross',
+          hedgeMode: !!f.hedgeMode,
+        });
+
+        let ord;
+        try {
+          ord = await placeLimitUnified(
+            ex,
+            venue,
+            symbol,
+            leg.side,
+            pre.qtyRounded,
+            pre.pxRounded,
+            {
+              postOnly: true,
+              reduceOnly: false,
+              marginMode: f.marginMode,
+              hedgeMode: !!f.hedgeMode,
+            },
+          );
+        } catch (ePlace) {
+          console.log(
+            `${C.yellow}${logPfx}leg=${leg.leg} ${leg.side} @ ${f2(pre.pxRounded)} rejected: ${ePlace.message}${C.reset}`,
+          );
+          continue;
+        }
+        const orderId = String(ord?.id || ord?.orderId || '');
+        if (!orderId) continue;
+
+        const gridMeta = {
+          leg: leg.leg,
+          side: leg.side,
+          base: grid.base,
+          mode: grid.mode,
+          venue,
+          followerId: String(f._id),
+          tpPrice: leg.tpPrice,
+          slPrice: leg.slPrice || 0,
+        };
+
+        await Order.create({
+          follower: f._id,
+          strategy: strategy._id,
+          signal: `grid-${Date.now()}-${leg.leg}`,
+          symbol,
+          side: leg.side,
+          type: 'limit',
+          qty: pre.qtyRounded,
+          price: pre.pxRounded,
+          reduceOnly: false,
+          leverage,
+          initialMargin: pre.needWalletUSD,
+          venueOrderId: orderId,
+          status: 'submitted',
+          tag: 'entry',
+          meta: {
+            tpOffsetPct: grid.tpFrac,
+            tpRules: strategy.tp_rules || 'per_entry',
+            grid: gridMeta,
+          },
+        });
+
+        placedByLeg.set(leg.leg, orderId);
+        // Detached fill handler with per-leg ATR TP/SL offsets.
+        handleEntryFill({
+          ex,
+          venue,
+          symbol,
+          side: leg.side,
+          orderId,
+          pre,
+          f,
+          strategy,
+          tp_rules: 'per_entry',
+          credentials: {
+            apiKey: exAcc.apiKey,
+            apiSecret: exAcc.apiSecret,
+            apiPass: exAcc.apiPass,
+          },
+          tpOffsetPct: grid.tpFrac,
+          slOffsetPct: grid.slFrac,
+          marginMode: f.marginMode || 'cross',
+          hedgeMode: !!f.hedgeMode,
+          logPfx,
+          gridMeta,
+          gridTpOffsetPct: grid.tpFrac,
+          gridSlOffsetPct: grid.slFrac,
+          _awaitFilled: awaitFilled,
+          _cancelPendingEntriesOfSide: cancelPendingEntriesOfSide,
+          _handlePerEntryTP: handlePerEntryTP,
+          _placeImmediateReduceOnlyTpUnified,
+          _placeImmediateReduceOnlySlUnified,
+          _watchFillAndPlaceTp: watchFillAndPlaceTp,
+          _logTradeEvent: logTradeEvent,
+          _noteFill: noteFill,
+          _maybeAdjustTpAfterN: maybeAdjustTpAfterN,
+          _Order: Order,
+        }).catch((eFill) => {
+          if (DBG) console.log(`${C.dim}${logPfx}handleEntryFill: ${eFill.message}${C.reset}`);
+        });
+      }
+
+      if (placedByLeg.size) {
+        // Record what was actually placed: { leg: venueOrderId }
+        grid.openOrders[String(f._id)] = Object.fromEntries(placedByLeg);
+        console.log(
+          `${C.green}[Grid][${venue}] ${strategy.name} laid ${placedByLeg.size}/${legs.length} legs for follower=${f._id} (per-leg ~$${f2(perLegUsd)})${C.reset}`,
+        );
+      } else {
+        console.log(`${C.yellow}${logPfx}no leg placed (market crossed / min-size / capital)${C.reset}`);
+      }
+    } catch (e) {
+      console.error(`${C.red}${logPfx}ladder error: ${e.message}${C.reset}`);
+    }
+  }
+}
+
 // ---------------- MAIN LOOP ----------------
 
 // Enforce hedge mode on all live followers' exchange accounts.
@@ -1388,7 +1770,170 @@ export async function startRunner() {
           }
         } catch (e) {
           console.error(
-            `${C.red}[Runner][V3] ${s.name} error: ${e.message}${C.reset}`
+            `${C.red}[Runner][V3] ${s.name} error: ${e.message}${C.reset}`,
+          );
+          if (DBG) console.error(e);
+        }
+      }
+
+      // === GRID ATR: cuanterus_grid_atr — volatility-scaled multi-leg ladder ===
+      const gridNodes = await Strategy.find({
+        source: GRID_SOURCE,
+        status: 'active',
+      }).lean();
+
+      for (const s of gridNodes) {
+        try {
+          const followers = await Follower.find({
+            strategy: s._id,
+            enabled: true,
+            live: true,
+          })
+            .populate('exchangeAccount')
+            .lean();
+
+          if (!followers.length) {
+            if (DBG)
+              console.log(
+                `${C.dim}[Runner][GRID] ${s.name} no live followers — idle${C.reset}`,
+              );
+            continue;
+          }
+
+          const activeVenues = [
+            ...new Set(
+              followers
+                .map((f) => f.exchangeAccount?.venue?.toLowerCase())
+                .filter((v) => v && VENUE_REFS[v]),
+            ),
+          ];
+          if (!activeVenues.length) continue;
+
+          const st = await StrategyState.findOne({ strategyId: s._id }).lean();
+          const baseJson = st?.json || {};
+          const cfg = normalizeGridCfg(s.config);
+
+          for (const venue of activeVenues) {
+            try {
+              const ref = VENUE_REFS[venue];
+              await loadMarkets(ref);
+              const rawSym =
+                s.config?.symbol || s.config?.tvSymbol || 'BTCUSDT';
+              const symbol = resolveMarketSymbol(ref, venue, rawSym);
+
+              const ctx = await getGridAtrContext(ref, venue, symbol, cfg);
+              const logPfx = `[Runner][GRID][${venue}] ${s.name} `;
+
+              // Previous venue grid state (also the cancel source for lay)
+              const prevGrid = normalizeGridState(
+                baseJson.venues?.[venue]?.grid,
+              );
+
+              const { state: grid, lay, events } = gridStep(
+                prevGrid,
+                ctx,
+                cfg,
+              );
+
+              // Reconcile CURRENT-base leg statuses from Order docs
+              if (grid.active && grid.levels.length) {
+                await reconcileGridLegs(s, venue, grid);
+              }
+
+              if (lay) {
+                // Cancel stale pending entries of the previous base first.
+                await cancelGridOpenEntries(
+                  s,
+                  venue,
+                  prevGrid.openOrders,
+                  followers,
+                );
+                // Filled legs of the old base keep their open TP/SL; note it.
+                const oldFilled = prevGrid.levels?.filter(
+                  (l) =>
+                    ['filled', 'tp_filled', 'sl_filled'].includes(l.status),
+                ).length || 0;
+                await placeGridLadder(
+                  s,
+                  venue,
+                  symbol,
+                  lay,
+                  grid,
+                  cfg,
+                  followers,
+                );
+                const ev = events.find(
+                  (e) => e.type === 'lay' || e.type === 'recenter',
+                );
+                console.log(
+                  `${ev?.type === 'recenter' ? C.yellow : C.green}${logPfx}${ev?.type.toUpperCase()} base=${f2(grid.base)} atr%=${(
+                    grid.atrFrac * 100
+                  ).toFixed(3)} legs=${lay.length}${
+                    oldFilled ? ` (old base: ${oldFilled} filled leg(s) keep TP/SL)` : ''
+                  }${C.reset}`,
+                );
+              }
+
+              // Fail-safe: when the daily recenter budget is exhausted, the
+              // old base's pending entries must not keep filling — cancel
+              // them so the grid self-closes and stays closed until the UTC
+              // day rolls over. Self-limiting: already-canceled entry docs
+              // are excluded by the query below, so repeated ticks are no-ops.
+              const budgetSkip = events.find(
+                (e) => e.type === 'skip' && e.reason === 'max_recenters',
+              );
+              if (budgetSkip) {
+                const openCount = Object.values(grid.openOrders || {}).reduce(
+                  (n, m) => n + (m ? Object.keys(m).length : 0),
+                  0,
+                );
+                if (openCount > 0) {
+                  console.log(
+                    `${C.red}[Runner][GRID][${venue}] ${s.name} daily recenter budget exhausted — canceling ${openCount} pending leg order(s); grid closes until UTC day rollover${C.reset}`,
+                  );
+                  await cancelGridOpenEntries(s, venue, grid.openOrders, followers);
+                }
+              }
+
+              for (const ev of events) {
+                if (ev.type === 'close') {
+                  console.log(
+                    `${C.green}${logPfx}CLOSED all legs resolved (base=${f2(ev.base)})${C.reset}`,
+                  );
+                } else if (ev.type === 'skip') {
+                  if (DBG)
+                    console.log(
+                      `${C.dim}${logPfx}skip: ${ev.reason}${ev.want ? ` (want ${ev.want})` : ''}${C.reset}`,
+                    );
+                }
+              }
+
+              await StrategyState.updateOne(
+                { strategyId: s._id },
+                {
+                  $set: {
+                    [`json.venues.${venue}.grid`]: grid,
+                    lastHeartbeat: new Date(),
+                  },
+                },
+                { upsert: true },
+              );
+
+              if (!lay && DBG) {
+                console.log(
+                  `${C.dim}${logPfx}tick close=${f2(ctx.close)} atr=${f6(ctx.atr)} active=${grid.active}${C.reset}`,
+                );
+              }
+            } catch (eVenue) {
+              console.error(
+                `${C.red}[Runner][GRID][${venue}] ${s.name} error: ${eVenue.message}${C.reset}`,
+              );
+              if (DBG) console.error(eVenue);
+            }
+          }
+        } catch (e) {
+          console.error(
+            `${C.red}[Runner][GRID] ${s.name} error: ${e.message}${C.reset}`,
           );
           if (DBG) console.error(e);
         }

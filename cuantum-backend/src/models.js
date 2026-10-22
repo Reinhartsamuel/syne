@@ -185,6 +185,9 @@ export const Signal =
 const OrderSchema = new Schema(
   {
     follower: { type: Schema.Types.ObjectId, ref: 'Follower', index: true },
+    // Owning strategy (set by the native runner paths; optional — pre-existing
+    // docs without it remain valid). Index supports grid-leg reconciliation.
+    strategy: { type: Schema.Types.ObjectId, ref: 'Strategy', index: true },
     // Mixed so it accepts ObjectId (webhook) OR native runner strings
     signal: { type: Schema.Types.Mixed },
 

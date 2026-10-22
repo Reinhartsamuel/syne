@@ -33,7 +33,7 @@ callers. Then re-test both with and without a valid admin token.
 
 ---
 
-## 🔴 2. Deposit watcher is not running anywhere — funds at risk
+## ✅ 2. Deposit watcher now runs under PM2 — RESOLVED 2026-10-05
 
 The old VPS ran `cuantum-watcher` (BSC/BEP20 deposit watcher). That box is stopped
 and the watcher **cannot start here** until its env vars exist:
@@ -54,6 +54,39 @@ and the `SWEEP_*` vars used by `workers/evmSweeper.js`.
 **Fix:** copy these from the old box's `.env`, confirm the watcher boots, then
 register it under PM2 as `cuantum-watcher` (see `ecosystem.config.cjs` in this repo
 for the expected definition). It must run in exactly one place — it credits deposits.
+
+**Done (2026-10-05).** Root cause of the `Invalid URL` was the box's
+`cuantum-backend/.env` itself: the BSC keys (and several others) had been pasted
+several-per-line, so `dotenv` only registered the first key on each line and
+`BSC_RPC_WSS` / `USDT_BEP20` were never set. Added both as their own lines to
+`cuantum-backend/.env` (backup: `.env.bak.20261005-091502`), added a
+`cuantum-watcher` app to the box's `~/repos/ecosystem.config.cjs`, then:
+
+```
+pm2 start ~/repos/ecosystem.config.cjs --only cuantum-watcher
+pm2 save
+```
+
+Verified live from `~/.pm2/logs/cuantum-watcher-out.log`:
+
+```
+[watcher] Mongo connected
+[wsWatcher] Starting BEP20 watcher...
+[wsWatcher] WebSocket connected (BEP20)
+[wsWatcher] Catch-up complete, lastSeenBlock=125842627
+[wsWatcher] Live: 1 filter(s), 9 addresses
+```
+
+Status `online`, 0 restarts, empty error log. No other watcher is running anywhere
+(old box retired), so deposits are credited in exactly one place.
+
+**Still open (not needed by the watcher):** other keys in that `.env` are likewise
+pasted several-per-line and therefore unparsed — `PORT` (8080, ignored — backend
+defaults to 3000), `BINANCE_API_KEY`/`BINANCE_API_SECRET`, `RUN_RUNNER`,
+`DEPOSIT_MNEMONIC`, `SWEEP_GAS_TOPUP_BNB`/`_ETH`, `TREASURY_PRIVATE_KEY`,
+`SMTP_PORT`/`SMTP_FROM`, `INCLUDE_MANUAL_TRADES`, `TELEGRAM_ENABLED`, and
+`TREASURY_ADDRESS`/`SWEEP_MIN_USDT` (parsed, but as garbage values that swallowed
+the rest of their line). The file should be reformatted one-key-per-line.
 
 ---
 
@@ -162,7 +195,7 @@ and a health assertion.
 ## Checklist
 
 - [ ] 1. Authenticate `/api/runner/*` — **OPEN (launch blocker)**
-- [ ] 2. Add BSC env vars + start `cuantum-watcher` under PM2 — **OPEN (funds-affecting)**
+- [x] 2. Add BSC env vars + start `cuantum-watcher` under PM2 — **DONE 2026-10-05** (online, `pm2 save`d, 9 addresses watched)
 - [x] 3. Implement `tp_ob` / `3level_tp` on the runner path — **DONE** in `81456b0`
 - [x] 4. Per-bar signal dedupe in V2 (or migrate to `cuanterus_v3`) — **DONE** in `c664a67`
 - [x] 5. Merge the `RUN_BG_JOBS` gate upstream — **DONE** in `3d01080`

@@ -88,7 +88,7 @@ async function sendTelegramNow(text, token, chatId) {
   return false;
 }
 
-async function sendTelegram(text) {
+export async function sendTelegram(text) {
   const enabled = String(process.env.TELEGRAM_ENABLED || '').toLowerCase() === 'true';
   const token = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
   const chatId = String(process.env.TELEGRAM_CHAT_ID || '').trim();

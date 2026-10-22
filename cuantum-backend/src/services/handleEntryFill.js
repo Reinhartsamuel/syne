@@ -41,11 +41,16 @@ export async function handleEntryFill({
   credentials,
   tpOffsetPct,
   slOffsetPct,
+  // ---- grid ATR extras (undefined for non-grid entries — behavior unchanged) ----
+  gridMeta,        // entry Order meta.grid ({base, leg, side, mode, venue, ...})
+  gridTpOffsetPct, // ATR-based per-leg TP offset as a fraction (e.g. 0.0048)
+  gridSlOffsetPct, // ATR-based per-leg SL offset as a fraction (0/undefined = off)
   // ---- injected dependencies ----
   _awaitFilled,
   _cancelPendingEntriesOfSide,
   _handlePerEntryTP,
   _placeImmediateReduceOnlyTpUnified,
+  _placeImmediateReduceOnlySlUnified,
   _watchFillAndPlaceTp,
   _logTradeEvent,
   _noteFill,
@@ -59,7 +64,11 @@ export async function handleEntryFill({
     });
 
     const opposite = side === 'buy' ? 'sell' : 'buy';
-    await _cancelPendingEntriesOfSide(ex, symbol, opposite);
+    // Grid legs coexist by design (a neutral ladder holds buy AND sell legs),
+    // so the V2/V3 "opposite side won, cancel it" rule does not apply to grids.
+    if (!gridMeta) {
+      await _cancelPendingEntriesOfSide(ex, symbol, opposite);
+    }
 
     const avgFilledPx = Number(filled?.average ?? filled?.price ?? pre.pxRounded);
     const filledQty = Number(filled?.amount ?? filled?.filled ?? pre.qtyRounded);
@@ -68,7 +77,109 @@ export async function handleEntryFill({
       const effectiveTpRules = tp_rules === 'aggregated' ? 'per_entry' : tp_rules;
       const engineRule = resolveTpEngineRule(tp_rules);
 
-      if (engineRule) {
+      // ---- Grid ATR legs (gridMeta set by the grid section in runner.js) ----
+      // A grid leg has exactly ONE exit: a single reduce-only TP at the leg's
+      // ATR-based offset (gridTpOffsetPct), plus an optional reduce-only SL
+      // (gridSlOffsetPct, 0 = off). Multi-level TP engines do not apply to
+      // grids — each leg carries its own TP/SL.
+      if (gridMeta) {
+        const gTp = Number(gridTpOffsetPct) > 0 ? Number(gridTpOffsetPct) : 0;
+        const gSl = Number(gridSlOffsetPct) > 0 ? Number(gridSlOffsetPct) : 0;
+        const exitSide = side === 'buy' ? 'sell' : 'buy';
+
+        if (gTp > 0) {
+          const tpOk = await _placeImmediateReduceOnlyTpUnified(
+            ex, venue, symbol, side, avgFilledPx, filledQty, gTp,
+            { hedgeMode: !!f.hedgeMode, marginMode: marginMode || 'cross' },
+          );
+          if (tpOk) {
+            const tpPrice =
+              tpOk.price ||
+              tpOk.stopPrice ||
+              (side === 'buy' ? avgFilledPx * (1 + gTp) : avgFilledPx * (1 - gTp));
+            const tpDoc = await _Order.create({
+              follower: f._id,
+              strategy: strategy?._id,
+              signal: `tp-${Date.now()}-${side}`,
+              symbol,
+              side: exitSide,
+              type: 'limit',
+              qty: filledQty,
+              price: tpPrice,
+              reduceOnly: true,
+              venueOrderId: String(tpOk.id || tpOk.orderId || ''),
+              status: 'open',
+              tag: 'tp',
+              meta: { linkedEntryId: String(orderId), tpOffsetPct: gTp, grid: gridMeta },
+            });
+            await _Order.updateOne(
+              { venueOrderId: String(orderId) },
+              { $set: { linkedTp: tpDoc._id } },
+            );
+            await _logTradeEvent({
+              strategyId: strategy._id,
+              followerId: f._id,
+              venue,
+              symbol,
+              event: 'tp_submitted',
+              side: exitSide,
+              qty: filledQty,
+              price: tpPrice,
+              orderId: String(tpOk.id || tpOk.orderId || ''),
+              meta: { grid: gridMeta },
+              logPfx,
+            });
+            console.log(
+              `${C.green}[Grid][${venue}]${logPfx}leg ${gridMeta.leg} TP @ ${Number(tpPrice).toFixed(6)} (offset ${(gTp * 100).toFixed(3)}%)${C.reset}`,
+            );
+          } else {
+            console.log(
+              `${C.yellow}[Grid][${venue}]${logPfx}leg ${gridMeta.leg} TP placement failed${C.reset}`,
+            );
+          }
+        }
+
+        if (gSl > 0 && typeof _placeImmediateReduceOnlySlUnified === 'function') {
+          const slOk = await _placeImmediateReduceOnlySlUnified(
+            ex, venue, symbol, side, avgFilledPx, filledQty, gSl,
+            { hedgeMode: !!f.hedgeMode, marginMode: marginMode || 'cross' },
+          );
+          if (slOk) {
+            const slPrice =
+              slOk.price ||
+              slOk.stopPrice ||
+              (side === 'buy' ? avgFilledPx * (1 - gSl) : avgFilledPx * (1 + gSl));
+            await _Order.create({
+              follower: f._id,
+              strategy: strategy?._id,
+              signal: `sl-${Date.now()}-${side}`,
+              symbol,
+              side: exitSide,
+              type: 'limit',
+              qty: filledQty,
+              price: slPrice,
+              reduceOnly: true,
+              venueOrderId: String(slOk.id || slOk.orderId || ''),
+              status: 'open',
+              tag: 'sl',
+              meta: { linkedEntryId: String(orderId), slOffsetPct: gSl, grid: gridMeta },
+            });
+            await _logTradeEvent({
+              strategyId: strategy._id,
+              followerId: f._id,
+              venue,
+              symbol,
+              event: 'sl_submitted',
+              side: exitSide,
+              qty: filledQty,
+              price: slPrice,
+              orderId: String(slOk.id || slOk.orderId || ''),
+              meta: { grid: gridMeta },
+              logPfx,
+            });
+          }
+        }
+      } else if (engineRule) {
         // tp_ob / 3level_tp / 5level_tp already have working implementations on the
         // webhook path (services/watchFillAndPlaceTp.js: fib TP ladders, structural
         // order-block plan, protective SL). Delegate instead of reimplementing —
