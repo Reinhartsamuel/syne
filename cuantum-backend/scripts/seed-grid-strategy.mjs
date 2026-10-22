@@ -85,8 +85,21 @@ const CONFIG = {
 };
 
 // Inherit the catalog owner from an existing strategy (no hardcoding).
-const anyStrategy = await Strategy.findOne({ name: NAME }).select('owner').lean();
+// NOTE: the lookup must NOT be filtered by this strategy's own NAME — on the
+// first run the grid strategy does not exist yet, so that query always came
+// back empty and shipped a doc with no owner (the seeder then failed its own
+// verification, leaving an empty strategy behind).
+const anyStrategy = await Strategy.findOne({ owner: { $ne: null } })
+  .sort({ createdAt: -1 })
+  .select('owner')
+  .lean();
 const owner = anyStrategy?.owner;
+if (!owner) {
+  console.error(
+    'No existing strategy to inherit an owner from — create/seed the catalog first.',
+  );
+  process.exit(1);
+}
 
 const existing = await Strategy.findOne({ name: NAME, source: SOURCE }).lean();
 if (existing) {

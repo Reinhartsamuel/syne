@@ -40,6 +40,13 @@ import { sendEmail } from './services/mail.js';
 import { logTradeEvent } from './services/tradeLogger.js';
 import { handleEntryFill } from './services/handleEntryFill.js';
 import { filterTriggersPerBar } from './services/v2SignalDedupe.js';
+import {
+  recordSignals,
+  triggerSignalRows,
+  gridEventSignalRows,
+  liveFollowerCount,
+  skipAlreadyRecorded,
+} from './services/signalLog.js';
 import { watchFillAndPlaceTp } from './services/watchFillAndPlaceTp.js';
 
 import ccxt from 'ccxt';
@@ -1048,6 +1055,88 @@ export async function routeTriggersToFollowers(
   }
 }
 
+// ---- Signal-only grid preview ---------------------------------------------
+// A grid strategy with no live follower never reaches the venue loop below
+// (venues are derived from followers), so its engine produced no visible
+// output at all. This advances a SHADOW ladder in
+// `json.venues[<venue>].gridPreview` on a public market-data venue and records
+// what the engine would have done. It places no orders and never touches the
+// live grid state, so enabling a follower later still starts from the real,
+// empty grid.
+const GRID_PREVIEW_MIN_INTERVAL_MS = Math.max(
+  10_000,
+  Number(process.env.GRID_PREVIEW_INTERVAL_MS || 60_000),
+);
+const GRID_PREVIEW_VENUE = String(
+  process.env.GRID_PREVIEW_VENUE || 'binance',
+).toLowerCase();
+const gridPreviewLastRun = new Map();
+
+/** Public venue used for signal-only grid evaluation (must exist in VENUE_REFS). */
+export function gridPreviewVenue() {
+  return VENUE_REFS[GRID_PREVIEW_VENUE] ? GRID_PREVIEW_VENUE : 'binance';
+}
+
+/** Rate-limit gate: the preview needs ATR-TF candles, once a minute is plenty. */
+function gridPreviewDue(strategyId) {
+  const last = gridPreviewLastRun.get(String(strategyId)) || 0;
+  return Date.now() - last >= GRID_PREVIEW_MIN_INTERVAL_MS;
+}
+
+async function runGridSignalPreview(strategy, prevState) {
+  gridPreviewLastRun.set(String(strategy._id), Date.now());
+
+  const venue = gridPreviewVenue();
+  const ref = VENUE_REFS[venue];
+  if (!ref) return;
+  const cfg = normalizeGridCfg(strategy.config);
+  await loadMarkets(ref);
+  const symbol = resolveMarketSymbol(ref, venue, cfg.symbol);
+  const ctx = await getGridAtrContext(ref, venue, symbol, cfg);
+
+  const prev = normalizeGridState(prevState?.json?.venues?.[venue]?.gridPreview);
+  const { state: grid, events } = gridStep(prev, ctx, cfg);
+
+  // Skips are deduped per (reason, engine bar): the preview runs every minute
+  // while a blocking condition can hold for hours.
+  const rows = [];
+  for (const row of gridEventSignalRows(events, {
+    cfg,
+    ctx,
+    source: GRID_SOURCE,
+    symbol,
+    timeframe: cfg.atrTf,
+    venue,
+  })) {
+    if (
+      row.type === 'skip' &&
+      (await skipAlreadyRecorded(strategy._id, row.meta?.reason, row.barTs))
+    ) {
+      continue;
+    }
+    rows.push(row);
+  }
+
+  const written = await recordSignals(strategy, rows, { mode: 'signal-only' });
+
+  await StrategyState.updateOne(
+    { strategyId: strategy._id },
+    {
+      $set: {
+        [`json.venues.${venue}.gridPreview`]: grid,
+        lastHeartbeat: new Date(),
+      },
+    },
+    { upsert: true },
+  );
+
+  if (written) {
+    console.log(
+      `${C.dim}[Runner][GRID-preview][${venue}] ${strategy.name} recorded ${written} signal-only row(s)${C.reset}`,
+    );
+  }
+}
+
 // ================= ATR GRID (cuanterus_grid_atr) =================
 // Volatility-scaled multi-leg ladder: ATR(N) on a reference TF sets the leg
 // spacing; per-leg TP/SL offsets are ATR fractions computed at lay time.
@@ -1603,11 +1692,25 @@ export async function startRunner() {
           if (isTriggering) {
             const tvSymbol =
               res.tvSymbol || s?.config?.symbol || 'BTCUSDT';
+            const liveFollowers = await liveFollowerCount(s._id);
             await routeTriggersToFollowers(
               s,
               tvSymbol,
               lastPrice,
               triggersToRoute,
+            );
+            // Signal log: the decision is recorded whether or not a live
+            // follower executed it (see src/services/signalLog.js).
+            await recordSignals(
+              s,
+              triggerSignalRows(triggersToRoute, {
+                price: lastPrice,
+                symbol: tvSymbol,
+                timeframe: tf === '—' ? undefined : tf,
+                barTs,
+                label: 'EMA cross',
+              }),
+              { mode: liveFollowers > 0 ? 'live' : 'signal-only' },
             );
           }
         } catch (e) {
@@ -1743,6 +1846,19 @@ export async function startRunner() {
                   triggers,
                   venue // Pass venue filter
                 );
+                // Signal log (live: the V3 path only runs with live followers)
+                await recordSignals(
+                  s,
+                  triggerSignalRows(triggers, {
+                    price: ctx.bar.close,
+                    symbol: rawSym,
+                    timeframe: s?.timeframe,
+                    venue,
+                    barTs: ctx.bar.time,
+                    label: 'Pine open',
+                  }),
+                  { mode: 'live' }
+                );
               } else if (DBG) {
                 console.log(
                   `${C.dim}[Runner][V3][${venue}] ${s.name} no new entries on bar_index=${nextState.bar_index}${C.reset}`
@@ -1793,9 +1909,23 @@ export async function startRunner() {
             .lean();
 
           if (!followers.length) {
+            // Nothing to route — keep a signal-only decision stream instead so
+            // the strategy stays visible in the UI before it trades for real.
+            if (gridPreviewDue(s._id)) {
+              try {
+                const previewState = await StrategyState.findOne({
+                  strategyId: s._id,
+                }).lean();
+                await runGridSignalPreview(s, previewState);
+              } catch (ePrev) {
+                console.error(
+                  `${C.red}[Runner][GRID-preview] ${s.name} error: ${ePrev.message}${C.reset}`,
+                );
+              }
+            }
             if (DBG)
               console.log(
-                `${C.dim}[Runner][GRID] ${s.name} no live followers — idle${C.reset}`,
+                `${C.dim}[Runner][GRID] ${s.name} no live followers — signal-only preview${C.reset}`,
               );
             continue;
           }
@@ -1872,6 +2002,24 @@ export async function startRunner() {
                     oldFilled ? ` (old base: ${oldFilled} filled leg(s) keep TP/SL)` : ''
                   }${C.reset}`,
                 );
+                // Signal log: the ladder that was actually routed.
+                await recordSignals(
+                  s,
+                  gridEventSignalRows(
+                    events.filter(
+                      (e) => e.type === 'lay' || e.type === 'recenter',
+                    ),
+                    {
+                      cfg,
+                      ctx,
+                      source: GRID_SOURCE,
+                      symbol,
+                      timeframe: cfg.atrTf,
+                      venue,
+                    },
+                  ),
+                  { mode: 'live' },
+                );
               }
 
               // Fail-safe: when the daily recenter budget is exhausted, the
@@ -1892,6 +2040,26 @@ export async function startRunner() {
                     `${C.red}[Runner][GRID][${venue}] ${s.name} daily recenter budget exhausted — canceling ${openCount} pending leg order(s); grid closes until UTC day rollover${C.reset}`,
                   );
                   await cancelGridOpenEntries(s, venue, grid.openOrders, followers);
+                  if (
+                    !(await skipAlreadyRecorded(
+                      s._id,
+                      'max_recenters',
+                      ctx.barTs,
+                    ))
+                  ) {
+                    await recordSignals(
+                      s,
+                      gridEventSignalRows([budgetSkip], {
+                        cfg,
+                        ctx,
+                        source: GRID_SOURCE,
+                        symbol,
+                        timeframe: cfg.atrTf,
+                        venue,
+                      }),
+                      { mode: 'live' },
+                    );
+                  }
                 }
               }
 
@@ -1899,6 +2067,18 @@ export async function startRunner() {
                 if (ev.type === 'close') {
                   console.log(
                     `${C.green}${logPfx}CLOSED all legs resolved (base=${f2(ev.base)})${C.reset}`,
+                  );
+                  await recordSignals(
+                    s,
+                    gridEventSignalRows([ev], {
+                      cfg,
+                      ctx,
+                      source: GRID_SOURCE,
+                      symbol,
+                      timeframe: cfg.atrTf,
+                      venue,
+                    }),
+                    { mode: 'live' },
                   );
                 } else if (ev.type === 'skip') {
                   if (DBG)

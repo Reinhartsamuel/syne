@@ -5,6 +5,7 @@ import { apiGet } from "../../lib/api";
 import Link from "next/link";
 import { Lock } from "lucide-react";
 import { FullPageLoader } from "../../../src/components/ui/Loader";
+import LatestSignalsTable from "./_components/LatestSignalsTable";
 
 export default function StrategyDetailPage({ params }) {
   const { id } = params;
@@ -117,6 +118,11 @@ export default function StrategyDetailPage({ params }) {
         {/* Placeholder for status if component missing */}
         <div className="text-sm text-gray-400">Active</div>
       </div>
+
+      <LatestSignalsTable
+        strategyId={id}
+        symbol={strategy.symbol || strategy?.config?.symbol || null}
+      />
 
       <div className="mt-6">
         <Link

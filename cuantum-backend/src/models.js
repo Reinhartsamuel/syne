@@ -170,13 +170,42 @@ export const Follower =
   mongoose.models.Follower || mongoose.model('Follower', FollowerSchema);
 
 /* ------------------------------ Signal -------------------------- */
+// One row per engine signal / trade event, used by the "Latest signals" table
+// on the strategy detail page (`GET /api/strategy/:id/signals`).
+//
+// `payload` is the legacy webhook body (src/webhooks.js). The explicit fields
+// below are written by the runner (src/services/signalLog.js) for every
+// strategy source — V2 triggers, V3 triggers and grid lay/recenter/close
+// events — including "signal-only" rows produced when a strategy has no live
+// followers, so a strategy that routes nothing still shows what its engine
+// decided. Never store follower ids or account details here: the read endpoint
+// is per-strategy (not per-user) and must stay free of PII.
 const SignalSchema = new Schema(
   {
     strategy: { type: Schema.Types.ObjectId, ref: 'Strategy', index: true },
+    // strategy source that produced the row ('cuanterus_v2' | 'cuanterus_v3'
+    // | 'cuanterus_grid_atr' | 'tv_webhook' | ...)
+    source: { type: String },
+    // 'entry' | 'lay' | 'recenter' | 'close' | 'skip' | 'cancel' | 'tp' | 'sl' | 'signal'
+    type: { type: String, index: true },
+    side: { type: String }, // 'buy' | 'sell' | null
+    symbol: { type: String },
+    timeframe: { type: String },
+    venue: { type: String },
+    price: { type: Number },
+    qty: { type: Number },
+    barTs: { type: Number }, // engine bar the decision was made on (ms)
+    // 'live' = orders were routed to followers, 'signal-only' = decision
+    // recorded with no live follower to execute it
+    mode: { type: String },
+    detail: { type: String }, // short human string rendered in the UI table
+    meta: { type: Schema.Types.Mixed, default: {} },
     payload: { type: Schema.Types.Mixed },
   },
   { timestamps: true }
 );
+
+SignalSchema.index({ strategy: 1, createdAt: -1 });
 
 export const Signal =
   mongoose.models.Signal || mongoose.model('Signal', SignalSchema);
