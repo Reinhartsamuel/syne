@@ -2,7 +2,7 @@ module.exports = {
   apps: [
     {
       name: 'cuantum-backend',
-      cwd: '/home/admin/repos/cuantum/cuantum-backend',
+      cwd: '/home/deploy/repos/cuantum/cuantum-backend',
       script: 'src/index.js',
       max_size: '10M',
       retain:3,
@@ -16,7 +16,7 @@ module.exports = {
     },
     {
       name: 'cuantum-watcher',
-      cwd: '/home/admin/repos/cuantum/cuantum-backend',
+      cwd: '/home/deploy/repos/cuantum/cuantum-backend',
       script: 'src/watcher.js',
       max_size:'10M',
       retain:3,
