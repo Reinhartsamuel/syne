@@ -148,7 +148,7 @@ describe('heartbeatSignalRow', () => {
       meta: { engine: 'grid_atr' },
     });
     assert.equal(row.type, 'signal');
-    assert.equal(row.side, 'buy');
+    assert.equal(row.side, undefined);
     assert.equal(row.price, 92000);
     assert.equal(row.meta.heartbeat, true);
     assert.equal(row.meta.engine, 'grid_atr');

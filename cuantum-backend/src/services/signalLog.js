@@ -236,7 +236,10 @@ export function gridEventSignalRows(events, ctx = {}) {
  * orders are ever placed). `meta.heartbeat = true` lets the UI render it apart
  * from a real signal row.
  *
- * @param {object} info { source, side, price, symbol, timeframe, venue,
+ * A heartbeat is deliberately NON-DIRECTIONAL: it never carries a `side`, so it
+ * can never be mistaken for a buy/sell signal. Any `info.side` is ignored.
+ *
+ * @param {object} info { source, price, symbol, timeframe, venue,
  *   barTs, detail, meta }
  * @returns {object|null} row for recordSignals(), or null without detail
  */
@@ -246,7 +249,6 @@ export function heartbeatSignalRow(info = {}) {
   return {
     source: toStr(info.source, 40),
     type: 'signal',
-    side: normalizeSide(info.side),
     price: toNum(info.price),
     symbol: toStr(info.symbol, 32),
     timeframe: toStr(info.timeframe, 8),

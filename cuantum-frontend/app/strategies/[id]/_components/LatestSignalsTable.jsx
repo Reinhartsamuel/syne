@@ -288,7 +288,16 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
                       )}
                     </td>
                     <td className="px-2.5 py-2.5 text-xs">
-                      <SideCell side={r.side} />
+                      {r.meta?.heartbeat ? (
+                        <span
+                          className="text-gray-600"
+                          title="Liveness row — not a buy/sell signal"
+                        >
+                          —
+                        </span>
+                      ) : (
+                        <SideCell side={r.side} />
+                      )}
                     </td>
                     <td className="px-2.5 py-2.5 text-xs whitespace-nowrap">
                       {r.symbol || "—"}

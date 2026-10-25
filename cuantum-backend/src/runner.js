@@ -1138,12 +1138,6 @@ async function runGridSignalPreview(strategy, prevState) {
       [
         heartbeatSignalRow({
           source: GRID_SOURCE,
-          side:
-            cfg.mode === 'long'
-              ? 'buy'
-              : cfg.mode === 'short'
-                ? 'sell'
-                : undefined,
           price: ctx.close,
           symbol,
           timeframe: cfg.atrTf,

@@ -9,8 +9,8 @@ const UserSchema = new Schema(
     passwordHash: { type: String, required: true },
     role: { type: String, default: 'user' }, // 'user' | 'admin'
     status: { type: String, default: 'active' }, // 'active' | 'banned'
-    credits: { type: Number, default: 0 },          // 👈 add this
-    
+    credits: { type: Number, default: 0 },
+
     // Referral
     referralCode: { type: String, unique: true, sparse: true },
     referrer: { type: Schema.Types.ObjectId, ref: 'User' },
@@ -21,6 +21,10 @@ const UserSchema = new Schema(
     subscriptionExpiry: { type: Date },
     maxRunningBots: { type: Number, default: 0 },
     maxStrategiesAccess: { type: Number, default: 0 },
+
+    // Password reset
+    resetPasswordToken: { type: String },
+    resetPasswordExpires: { type: Date },
   },
   { timestamps: true }
 );

@@ -113,6 +113,20 @@ export default function StrategyDetailPage({ params }) {
       </div>
       <p className="text-base leading-relaxed opacity-90">{strategy.description || "—"}</p>
 
+      {Array.isArray(strategy.params) && strategy.params.length > 0 && (
+        <div className="mt-6 p-4 border border-[#1f2b26] rounded-xl bg-[#15211A]">
+          <h3 className="text-lg font-bold mb-3">Parameters</h3>
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            {strategy.params.map((p) => (
+              <div key={p.label} className="flex flex-col p-3 bg-black/20 rounded-xl">
+                <span className="text-xs opacity-70">{p.label}</span>
+                <span className="font-mono font-medium text-white">{p.value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="mt-6 p-4 border border-[#1f2b26] rounded-xl bg-[#15211A]">
         <h3 className="text-lg font-bold mb-2">Strategy status</h3>
         {/* Placeholder for status if component missing */}
