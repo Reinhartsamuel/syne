@@ -30,7 +30,7 @@ jobs:
             [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
 
             # ── Pull latest code ──
-            cd /home/admin/repos/cuantum
+            cd /home/deploy/repos/cuantum
             git fetch origin main
             git reset --hard origin/main
 
