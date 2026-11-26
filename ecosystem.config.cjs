@@ -10,6 +10,7 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         RUNNER_PAUSED: 'false',
+        JWT_SECRET: '01f6b7...bdb8',
       },
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       max_memory_restart: '1G',

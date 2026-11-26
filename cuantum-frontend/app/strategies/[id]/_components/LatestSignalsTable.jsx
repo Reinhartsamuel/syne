@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, Activity } from "lucide-react";
 import { apiGet } from "../../../lib/api";
+import { humanizeSignal } from "./humanize.mjs";
 
 const PAGE_SIZE = 50;
 const POLL_MS = 30000;
@@ -40,17 +41,6 @@ function fmtTime(ts) {
   if (Number.isNaN(d.getTime())) return { clock: "—", date: "" };
   const iso = d.toISOString();
   return { clock: iso.slice(11, 19), date: iso.slice(0, 10) };
-}
-
-/**
- * The stored `detail` carries the engine bar timestamp, which the Time column
- * already shows — drop that trailing segment so the column stays readable.
- * The full string is kept in the cell's title attribute.
- */
-function shortDetail(detail) {
-  const s = String(detail || "");
-  if (!s) return "—";
-  return s.replace(/\s*·\s*bar\s+\S+\s*$/i, "").trim() || s;
 }
 
 function fmtAgo(ts) {
@@ -216,6 +206,23 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
         </div>
       )}
 
+      {/* How this strategy works — glossary */}
+      <details className="mt-4 mb-3 group">
+        <summary className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-300 hover:text-white select-none">
+          <span className="text-[11px] transform transition group-open:rotate-90">▸</span>
+          How this strategy works
+        </summary>
+        <div className="mt-3 space-y-2 text-xs text-gray-400 leading-relaxed">
+          <div><strong className="text-white">Grid / ladder</strong> — instead of one order, the bot places a set of limit orders (\"legs\") above and below the current price.</div>
+          <div><strong className="text-white">Leg</strong> — one limit order in the ladder; it fills only when price reaches it.</div>
+          <div><strong className="text-white">Lay</strong> — placing a fresh ladder, done only at the close of each 4-hour candle.</div>
+          <div><strong className="text-white">ATR</strong> — the market's average movement per candle; it sets the distance between legs (wider ATR → wider spacing).</div>
+          <div><strong className="text-white">Recenter</strong> — price drifted ≥3×ATR from the grid center (or the trend flipped, or nothing filled for 6 candles): cancel pending orders, re-lay around the new price. Already-filled legs keep their own TP/SL.</div>
+          <div><strong className="text-white">TP / SL per leg</strong> — each filled leg gets its own take-profit limit and (if enabled) stop-loss, sized in ATR.</div>
+          <div><strong className="text-white">signal-only vs live</strong> — \"signal only\" rows are the engine's dry-run decisions (no follower money behind them); \"live\" rows routed to real followers.</div>
+        </div>
+      </details>
+
       <div className="bg-[#15211A] border border-[#1f2b26] rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left text-gray-300">
@@ -319,7 +326,7 @@ export default function LatestSignalsTable({ strategyId, symbol }) {
                       className="px-2.5 py-2.5 text-xs text-gray-400 leading-snug whitespace-normal"
                       title={r.detail || ""}
                     >
-                      {shortDetail(r.detail)}
+                      {humanizeSignal(r) || "—"}
                     </td>
                   </tr>
                 ))}

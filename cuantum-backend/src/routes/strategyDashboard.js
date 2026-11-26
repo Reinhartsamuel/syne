@@ -2,9 +2,11 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import { getStrategyDashboard } from '../services/strategyDashboard.js';
-import { TradeEvent, Follower, Signal } from '../models.js';
+import { TradeEvent, Follower, Signal, Strategy, StrategyState } from '../models.js';
 import { tryAuth } from '../auth.js';
 import { toPublicSignal } from '../services/signalLog.js';
+import { buildGridStateView } from '../services/gridStateView.js';
+import { normalizeGridCfg, buildLevels } from '../sources/gridAtr.js';
 
 const router = express.Router();
 
@@ -64,6 +66,100 @@ router.get('/strategy/:id/signals', tryAuth, async (req, res) => {
     });
   } catch (e) {
     console.error('[strategyDashboard] signals error', e);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+/**
+ * PUBLIC (per strategy): current ATR-grid geometry — base, spacing, legs,
+ * statuses, recenter budget. Powers the ladder visualizer. Follower ids and
+ * openOrders never leave the server (see services/gridStateView.js).
+ */
+router.get('/strategy/:id/grid-state', tryAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ ok: false, error: 'Invalid strategy id' });
+    }
+    const [strategy, st, lastRow] = await Promise.all([
+      Strategy.findOne({ _id: id, status: 'active' }).lean(),
+      StrategyState.findOne({ strategyId: id }).lean(),
+      Signal.findOne({ strategy: id, price: { $gt: 0 } })
+        .sort({ createdAt: -1, _id: -1 }).lean(),
+    ]);
+    if (!strategy) return res.status(404).json({ ok: false, error: 'Not found' });
+    const data = buildGridStateView({
+      stateJson: (st && st.json) || {},
+      strategyConfig: strategy.config || {},
+      lastPrice: (lastRow && lastRow.price) || null,
+      heartbeatAt: (st && st.lastHeartbeat) || null,
+    });
+    res.json({ ok: true, data }); // data === null → engine has not evaluated this grid yet
+  } catch (e) {
+    console.error('[strategyDashboard] grid-state error', e);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+/**
+ * READ-ONLY what-if: simulate grid geometry with overridden params.
+ * Body: { atrMult?, gridLevels?, tpAtrMult?, slAtrMult?, gridMode? }
+ * Returns clamped config echo + computed levels + spacingFrac.
+ * No orders, no state writes.
+ */
+router.post('/strategy/:id/grid-simulate', tryAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ ok: false, error: 'Invalid strategy id' });
+    }
+    const [strategy, st, lastRow] = await Promise.all([
+      Strategy.findOne({ _id: id, status: 'active' }).lean(),
+      StrategyState.findOne({ strategyId: id }).lean(),
+      Signal.findOne({ strategy: id, price: { $gt: 0 } })
+        .sort({ createdAt: -1, _id: -1 }).lean(),
+    ]);
+    if (!strategy) return res.status(404).json({ ok: false, error: 'Not found' });
+    const stateJson = (st && st.json) || {};
+    const pick = (() => {
+      const venues = stateJson.venues || {};
+      let live = null, preview = null;
+      for (const [v, s] of Object.entries(venues)) {
+        const g = s && s.grid;
+        if (g && (g.active || (Array.isArray(g.levels) && g.levels.length))) live = live || v;
+        if (s && s.gridPreview) preview = preview || v;
+      }
+      if (live) return { venue: live, kind: 'live' };
+      if (preview) return { venue: preview, kind: 'preview' };
+      return null;
+    })();
+    if (!pick) return res.status(400).json({ ok: false, error: 'Engine has not evaluated the grid yet' });
+    const src = stateJson.venues[pick.venue];
+    const { normalizeGridState } = await import('../sources/gridAtr.js');
+    const grid = normalizeGridState(pick.kind === 'live' ? src.grid : src.gridPreview);
+    if (!grid.atr || !grid.base) {
+      return res.status(400).json({ ok: false, error: 'Engine has not evaluated the grid yet' });
+    }
+    const overrides = req.body || {};
+    const cfg = normalizeGridCfg({ ...(strategy.config || {}), ...overrides });
+    const levels = buildLevels(cfg, grid.base, grid.atr, grid.base);
+    const spacingFrac = cfg.atrMult * grid.atr / grid.base;
+    res.json({
+      ok: true,
+      data: {
+        cfg: {
+          gridMode: cfg.mode,
+          gridLevels: cfg.gridLevels,
+          atrMult: cfg.atrMult,
+          tpAtrMult: cfg.tpAtrMult,
+          slAtrMult: cfg.slAtrMult,
+        },
+        levels,
+        spacingFrac,
+      },
+    });
+  } catch (e) {
+    console.error('[strategyDashboard] grid-simulate error', e);
     res.status(500).json({ ok: false, error: e.message });
   }
 });

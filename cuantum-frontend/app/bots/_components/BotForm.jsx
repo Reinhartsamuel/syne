@@ -53,6 +53,22 @@ function strategyFamilyKey(strategyLike) {
   return `${nameKey}::${descKey}`;
 }
 
+const PARAM_GLOSS = {
+  'Direction': "Which side the grid trades: buys below price (long), sells above (short), or both.",
+  'Grid levels': "How many rungs per side of the ladder. More levels = more fill chances, more margin.",
+  'Leg spacing': "Distance between rungs = this × ATR. Smaller = denser ladder, tinier per-leg profit.",
+  'Take profit': "Profit target per filled leg, in ATR multiples.",
+  'Stop loss': "Per-leg stop (ATR multiple). 'Off' means a filled leg rides to TP or the drawdown limit.",
+  'Trend filter': "Only lays a grid while price respects this EMA. 'Off' lays regardless.",
+  'Recenter threshold': "If price drifts this many ATR from the grid center, the ladder is re-laid around the new price.",
+  'Idle recenter': "If nothing fills for this many candles, the grid re-lays closer to price.",
+  'Max recenters / day': "Hard cap on re-lays per UTC day (whipsaw protection).",
+  'Max grid notional': "Total money the whole ladder may commit.",
+  'Per-leg notional': "Cap per single rung. 'Auto' = grid budget ÷ levels.",
+  'ATR timeframe': "Candle size ATR is measured on — the rhythm of every decision.",
+  'ATR period': "How many candles the volatility average looks back over.",
+};
+
 export default function BotForm({ botId, initialStrategyId }) {
   const router = useRouter();
   const [strategyId, setStrategyId] = useState(initialStrategyId || "");
@@ -747,6 +763,10 @@ export default function BotForm({ botId, initialStrategyId }) {
                   </div>
                 </div>
 
+                <div className="col-span-2 mt-2 text-xs text-gray-400">
+                  Presets fill capital, leverage, margin mode and drawdown limit for you — or set them manually.
+                </div>
+
                 <div>
                   <label className="block mb-2 text-sm text-white">
                     Capital to use (USD)
@@ -783,6 +803,9 @@ export default function BotForm({ botId, initialStrategyId }) {
                         {minNotional})
                       </div>
                     )}
+                    <div className="mt-2">
+                      Notional the bot may commit; each grid leg uses a slice of this.
+                    </div>
                   </div>
                 </div>
                 {accountType === "futures" && (
@@ -802,6 +825,9 @@ export default function BotForm({ botId, initialStrategyId }) {
                       }}
                       className="w-full p-3 !bg-[#1A2922] !border-[#B6F26F] rounded-xl !text-white focus:outline-none focus:ring-1 focus:ring-[#B6F26F]"
                     />
+                    <div className="mt-2 text-xs text-white opacity-70">
+                      Margin efficiency. Higher leverage = smaller margin per leg, faster liquidation if wrong.
+                    </div>
                   </div>
                 )}
               </div>
@@ -861,7 +887,7 @@ export default function BotForm({ botId, initialStrategyId }) {
                   className="w-full p-3 !bg-[#1A2922] !border-[#B6F26F] rounded-xl !text-white focus:outline-none focus:ring-1 focus:ring-[#B6F26F]"
                 />
                 <div className="mt-2 text-xs text-white opacity-70">
-                  Stops the bot if total balance drops by this %. (0 = disabled)
+                  Bot stops for you if total balance drops by this % (0 = disabled).
                 </div>
               </div>
 
@@ -930,7 +956,7 @@ export default function BotForm({ botId, initialStrategyId }) {
                      <ul className="pl-4 space-y-1 text-sm list-disc text-gray-300">
                         <li>Uses <span className="font-semibold text-white">4%</span> of free capital</li>
                         <li><span className="font-semibold text-white">{accountType === 'spot' ? '1x' : '10x'}</span> Leverage</li>
-                        <li><span className="font-semibold text-white">Isoldated</span> Margin</li>
+                        <li><span className="font-semibold text-white">Isolated</span> Margin</li>
                         <li><span className="font-semibold text-white">40%</span> Drawdown Limit</li>
                      </ul>
                   </div>
@@ -944,6 +970,35 @@ export default function BotForm({ botId, initialStrategyId }) {
 
         </div>
       </div>
+
+      {/* Advanced Grid Parameters Accordion */}
+      {strategy?.params && strategy.params.length > 0 && (
+        <div className="mt-8 lg:col-span-1 lg:mt-0">
+          <div className="lg:sticky lg:top-24 bg-[#15211A] border border-[#B6F26F] rounded-2xl p-6 text-white shadow-xl">
+            <details className="group">
+              <summary className="flex items-center gap-2 cursor-pointer text-lg font-bold text-[#B6F26F] hover:text-white select-none">
+                <span className="text-[11px] transform transition group-open:rotate-90">▸</span>
+                How this grid is configured (advanced)
+              </summary>
+              <div className="mt-4 space-y-3 text-sm">
+                {strategy.params.map((p) => (
+                  <div key={p.label} className="p-3 bg-black/20 rounded-xl border border-white/5">
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-medium text-white">{p.label}</span>
+                      <span className="font-mono text-[#B6F26F]">{p.value}</span>
+                    </div>
+                    {PARAM_GLOSS[p.label] && (
+                      <p className="mt-2 text-xs text-gray-400 leading-relaxed">
+                        {PARAM_GLOSS[p.label]}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </details>
+          </div>
+        </div>
+      )}
 
       {/* Warning Modal */}
       {showWarning && (

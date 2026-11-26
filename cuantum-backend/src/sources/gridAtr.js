@@ -182,7 +182,7 @@ function trendViolated(mode, cfg, ctx) {
   return false; // neutral grids recenter on deviation/idle only
 }
 
-function buildLevels(cfg, base, atr, close) {
+export function buildLevels(cfg, base, atr, close) {
   const spacing = clampSpacingFrac((cfg.atrMult * atr) / close);
   const tpFrac = clampSpacingFrac((cfg.tpAtrMult * atr) / close);
   const slFrac =

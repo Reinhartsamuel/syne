@@ -6,6 +6,8 @@ import Link from "next/link";
 import { Lock } from "lucide-react";
 import { FullPageLoader } from "../../../src/components/ui/Loader";
 import LatestSignalsTable from "./_components/LatestSignalsTable";
+import GridStatusCard from "./_components/GridStatusCard";
+import SimulatorPanel from "./_components/SimulatorPanel";
 
 export default function StrategyDetailPage({ params }) {
   const { id } = params;
@@ -127,11 +129,9 @@ export default function StrategyDetailPage({ params }) {
         </div>
       )}
 
-      <div className="mt-6 p-4 border border-[#1f2b26] rounded-xl bg-[#15211A]">
-        <h3 className="text-lg font-bold mb-2">Strategy status</h3>
-        {/* Placeholder for status if component missing */}
-        <div className="text-sm text-gray-400">Active</div>
-      </div>
+      <GridStatusCard strategyId={id} />
+
+      <SimulatorPanel strategyId={id} />
 
       <LatestSignalsTable
         strategyId={id}
