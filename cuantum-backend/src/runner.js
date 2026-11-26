@@ -250,9 +250,10 @@ async function awaitFilled(
     await new Promise((r) => setTimeout(r, pollMs));
   }
 
-  throw new Error(
-    `Order ${targetId || targetCid} not filled within ${timeoutMs}ms`,
-  );
+  // Timeout: return unfilled order reference instead of throwing
+  // This allows callers to register a persistent watcher for delayed fills
+  const orderRefObj = targetId ? { id: targetId } : { clientOrderId: targetCid };
+  return { filled: false, order: orderRefObj };
 }
 
 async function cancelPendingEntriesOfSide(ex, symbol, sideToCancel) {
@@ -1237,6 +1238,7 @@ async function getGridAtrContext(ref, venue, symbol, cfg) {
  * Update leg statuses from Order docs (single source of truth).
  * Only touches legs of the CURRENT base (meta.grid.base), so stale docs from
  * an older base (whose TP/SL may still be open) are never mixed in.
+ * Also places missing TP/SL for filled entries that timed out during handleEntryFill.
  */
 async function reconcileGridLegs(strategy, venue, grid, limit = 300) {
   if (!grid.active || !grid.levels.length || !grid.base) return;
@@ -1251,7 +1253,7 @@ async function reconcileGridLegs(strategy, venue, grid, limit = 300) {
     'meta.grid.base': grid.base,
     'meta.grid.leg': { $in: open.map((l) => l.leg) },
   })
-    .select('venueOrderId status tag meta')
+    .select('venueOrderId status tag meta follower')
     .lean()
     .limit(limit);
   if (!docs.length) return;
@@ -1269,9 +1271,140 @@ async function reconcileGridLegs(strategy, venue, grid, limit = 300) {
     else if (d.tag === 'sl') g.slDocs.push(d);
   }
 
+  // Collect followers for this venue to get exchange clients for TP/SL placement
+  const followers = await Follower.find({
+    strategy: strategy._id,
+    enabled: true,
+    live: true,
+  })
+    .populate('exchangeAccount')
+    .lean();
+
+  const venueFollowers = followers.filter(
+    (f) => String(f.exchangeAccount?.venue || '').toLowerCase() === venue
+  );
+
   for (const l of open) {
     const g = byLeg.get(l.leg);
-    if (g) l.status = resolveLegStatus(g);
+    if (g) {
+      l.status = resolveLegStatus(g);
+      
+      // Check for filled entries without TP/SL (delayed fills after timeout)
+      const entryDoc = g.entryDocs?.[0];
+      const hasTp = g.tpDocs && g.tpDocs.length > 0;
+      const hasSl = g.slDocs && g.slDocs.length > 0;
+      
+      // If entry is filled but missing TP or SL, place them using grid ATR offsets
+      if (entryDoc && resolveLegStatus(g) === 'filled' && (!hasTp || !hasSl)) {
+        const follower = venueFollowers.find((f) => String(f._id) === String(entryDoc.follower));
+        if (!follower || !follower.exchangeAccount) continue;
+        
+        const exAcc = follower.exchangeAccount;
+        try {
+          const ex = getClient(venue, {
+            apiKey: exAcc.apiKey,
+            apiSecret: exAcc.apiSecret,
+            apiPass: exAcc.apiPass,
+          });
+          await loadMarkets(ex);
+          const mkt = ex.market(symbol);
+          if (!mkt) continue;
+
+          const side = entryDoc.side;
+          const filledPx = Number(entryDoc.price || entryDoc.avgFillPrice);
+          const filledQty = Number(entryDoc.filledQty || entryDoc.qty);
+          const leverage = Math.max(1, Math.min(125, Number(follower.leverage || 1)));
+          const exitSide = side === 'buy' ? 'sell' : 'buy';
+          
+          const availUSD = await fetchAvailableUSD(ex, venue);
+          const isBybit = venue.includes('bybit');
+          const buffer = isBybit ? 0.9 : 0.95;
+          const walletCap = Math.min(Number(follower.capitalUSD || 0), availUSD * buffer);
+          if (!(walletCap > 0)) continue;
+
+          await setTradingMode(ex, venue, symbol, {
+            leverage,
+            marginMode: follower.marginMode || 'cross',
+            hedgeMode: !!follower.hedgeMode,
+          });
+
+          const gridTpFrac = Number(grid.tpFrac) || 0;
+          const gridSlFrac = Number(grid.slFrac) || 0;
+
+          // Place missing TP
+          if (!hasTp && gridTpFrac > 0) {
+            const tpPrice = side === 'buy' 
+              ? filledPx * (1 + gridTpFrac) 
+              : filledPx * (1 - gridTpFrac);
+            
+            const tpOk = await placeImmediateReduceOnlyTpUnified(
+              ex, venue, symbol, side, filledPx, filledQty, gridTpFrac,
+              { hedgeMode: !!follower.hedgeMode, marginMode: follower.marginMode || 'cross' },
+            );
+            if (tpOk) {
+              const tpOrderId = String(tpOk.id || tpOk.orderId || '');
+              await Order.create({
+                follower: follower._id,
+                strategy: strategy._id,
+                signal: `tp-${Date.now()}-${side}-reconcile`,
+                symbol,
+                side: exitSide,
+                type: 'limit',
+                qty: filledQty,
+                price: tpPrice,
+                reduceOnly: true,
+                venueOrderId: tpOrderId,
+                status: 'open',
+                tag: 'tp',
+                meta: { linkedEntryId: entryDoc.venueOrderId, tpOffsetPct: gridTpFrac, grid: entryDoc.meta?.grid },
+              });
+              await Order.updateOne(
+                { venueOrderId: entryDoc.venueOrderId },
+                { $set: { linkedTp: (await Order.findOne({ venueOrderId: tpOrderId }).select('_id').lean())._id } },
+              );
+              console.log(
+                `${C.green}[Grid][${venue}] [Reconcile] follower=${follower._id} leg=${l.leg} TP placed @ ${tpPrice.toFixed(6)} (offset ${(gridTpFrac * 100).toFixed(3)}%)${C.reset}`,
+              );
+            }
+          }
+
+          // Place missing SL
+          if (!hasSl && gridSlFrac > 0) {
+            const slPrice = side === 'buy' 
+              ? filledPx * (1 - gridSlFrac) 
+              : filledPx * (1 + gridSlFrac);
+            
+            const slOk = await placeImmediateReduceOnlySlUnified(
+              ex, venue, symbol, side, filledPx, filledQty, gridSlFrac,
+              { hedgeMode: !!follower.hedgeMode, marginMode: follower.marginMode || 'cross' },
+            );
+            if (slOk) {
+              const slOrderId = String(slOk.id || slOk.orderId || '');
+              await Order.create({
+                follower: follower._id,
+                strategy: strategy._id,
+                signal: `sl-${Date.now()}-${side}-reconcile`,
+                symbol,
+                side: exitSide,
+                type: 'limit',
+                qty: filledQty,
+                price: slPrice,
+                reduceOnly: true,
+                venueOrderId: slOrderId,
+                status: 'open',
+                tag: 'sl',
+                meta: { linkedEntryId: entryDoc.venueOrderId, slOffsetPct: gridSlFrac, grid: entryDoc.meta?.grid },
+              });
+              console.log(
+                `${C.green}[Grid][${venue}] [Reconcile] follower=${follower._id} leg=${l.leg} SL placed @ ${slPrice.toFixed(6)} (offset ${(gridSlFrac * 100).toFixed(3)}%)${C.reset}`,
+              );
+            }
+          }
+        } catch (e) {
+          console.error(`${C.red}[Grid][${venue}] [Reconcile] leg=${l.leg} error: ${e.message}${C.reset}`);
+        }
+      }
+    }
   }
 }
 
@@ -1368,16 +1501,11 @@ async function cancelGridOpenEntries(strategy, venue, openOrders, followers) {
  */
 async function placeGridLadder(strategy, venue, symbol, legs, grid, cfg, followers) {
   const nLegs = legs.length;
+  // If maxGridNotionalUsd is 0, use follower capital as the cap (auto mode)
+  // The actual cap is determined per-follower inside the loop
   const capMax = cfg.maxGridNotionalUsd > 0 ? cfg.maxGridNotionalUsd : 0;
   const perLegUsd =
     capMax > 0 ? Math.min(capMax / nLegs, cfg.qtyPerLevelUsd > 0 ? cfg.qtyPerLevelUsd : Infinity) : 0;
-
-  if (!(perLegUsd > 0)) {
-    console.log(
-      `${C.yellow}[Grid][${venue}] ${strategy.name} SKIP ladder — no notional cap set (maxGridNotionalUsd/qtyPerLevelUsd). Set a cap to enable ordering.${C.reset}`,
-    );
-    return;
-  }
 
   const fols = followers.filter(
     (f) => String(f.exchangeAccount?.venue || '').toLowerCase() === venue
@@ -1414,6 +1542,20 @@ async function placeGridLadder(strategy, venue, symbol, legs, grid, cfg, followe
         continue;
       }
 
+      // Determine per-leg notional cap for this follower
+      const followerCapMax = capMax > 0 ? capMax : (Number(f.capitalUSD) || 5000);
+      const followerPerLegUsd = Math.min(
+        followerCapMax / nLegs,
+        cfg.qtyPerLevelUsd > 0 ? cfg.qtyPerLevelUsd : Infinity
+      );
+
+      if (!(followerPerLegUsd > 0)) {
+        console.log(
+          `${C.yellow}${logPfx}SKIP ladder — no notional cap (follower capital too low)${C.reset}`,
+        );
+        continue;
+      }
+
       // Market sanity: never place a post-only leg that is already crossed.
       let lastPx = 0;
       try {
@@ -1421,14 +1563,25 @@ async function placeGridLadder(strategy, venue, symbol, legs, grid, cfg, followe
       } catch (_) {}
       if (!(lastPx > 0)) continue;
 
+      // Track cumulative wallet margin needed across all legs for this follower
+      let cumulativeNeedWallet = 0;
+
       const placedByLeg = new Map();
       for (const leg of legs) {
         if (leg.side === 'buy' && leg.price > lastPx * 1.005) continue;
         if (leg.side === 'sell' && leg.price < lastPx * 0.995) continue;
 
-        const qtyRaw = perLegUsd / leg.price;
+        const qtyRaw = followerPerLegUsd / leg.price;
         const pre = preCheckAndRound(mkt, leg.price, qtyRaw, leverage, ex);
-        if (!pre.ok || pre.needWalletUSD > walletCap + 1e-9) continue;
+        if (!pre.ok) continue;
+
+        // Cumulative wallet check: skip leg if it would exceed wallet cap
+        if (cumulativeNeedWallet + pre.needWalletUSD > walletCap + 1e-9) {
+          console.log(
+            `${C.yellow}${logPfx}skip leg ${leg.leg} — cumulative margin ${f2(cumulativeNeedWallet + pre.needWalletUSD)} would exceed wallet cap ${f2(walletCap)}${C.reset}`,
+          );
+          continue;
+        }
 
         await setTradingMode(ex, venue, symbol, {
           leverage,
@@ -1460,6 +1613,9 @@ async function placeGridLadder(strategy, venue, symbol, legs, grid, cfg, followe
         }
         const orderId = String(ord?.id || ord?.orderId || '');
         if (!orderId) continue;
+
+        // Update cumulative wallet after successful placement
+        cumulativeNeedWallet += pre.needWalletUSD;
 
         const gridMeta = {
           leg: leg.leg,

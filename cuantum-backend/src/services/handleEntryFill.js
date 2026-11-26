@@ -58,10 +58,30 @@ export async function handleEntryFill({
   _Order,
 }) {
   try {
-    const filled = await _awaitFilled(ex, symbol, orderId, {
+    const fillResult = await _awaitFilled(ex, symbol, orderId, {
       timeoutMs: 90_000,
       pollMs: 1500,
     });
+
+    // Handle timeout case: order not filled within 90s
+    // Return early but register the order for later reconciliation
+    if (fillResult && fillResult.filled === false) {
+      console.log(
+        `${C.yellow}[FillTimeout]${logPfx}order ${orderId} not filled within 90s — will be picked up by reconcileGridLegs${C.reset}`,
+      );
+      // Update order doc to track timeout for grid reconciliation
+      if (gridMeta) {
+        try {
+          await _Order.updateOne(
+            { venueOrderId: String(orderId) },
+            { $set: { 'meta.grid.timeoutAt': Date.now(), status: 'pending' } },
+          );
+        } catch (_) {}
+      }
+      return;
+    }
+
+    const filled = fillResult;
 
     const opposite = side === 'buy' ? 'sell' : 'buy';
     // Grid legs coexist by design (a neutral ladder holds buy AND sell legs),

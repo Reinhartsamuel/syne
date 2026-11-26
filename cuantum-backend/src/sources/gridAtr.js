@@ -111,7 +111,7 @@ export function normalizeGridCfg(cfg = {}) {
     slAtrMult: Math.min(5, Math.max(0, num(cfg.slAtrMult, 0))), // 0 = off
     // per-leg notional cap in USD (0 = auto: total grid budget / levels)
     qtyPerLevelUsd: Math.max(0, num(cfg.qtyPerLevelUsd, 0)),
-    // whole-grid notional cap in USD (0 = auto: follower budget)
+    // whole-grid notional cap in USD (0 = auto: follower capitalUSD, fallback 5000)
     maxGridNotionalUsd: Math.max(0, num(cfg.maxGridNotionalUsd, 0)),
     // hard stop on re-lays per UTC day so a whipsaw day cannot burn the account
     maxRecenters: Math.round(Math.min(48, Math.max(1, num(cfg.maxRecenters, 12)))),
