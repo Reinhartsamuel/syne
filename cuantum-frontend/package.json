@@ -1,6 +1,9 @@
 {
   "name": "cuantum-frontend-auth",
   "version": "1.0.0",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "next dev -p 3001",
     "start": "next start -p 3001",
