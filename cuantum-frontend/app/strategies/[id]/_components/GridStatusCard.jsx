@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { apiGet } from "../../../../lib/api";
+import { apiGet } from "../../../lib/api";
 import GridLadder from "./GridLadder";
 
 export default function GridStatusCard({ strategyId }) {

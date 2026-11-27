@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { apiGet, apiPost } from "../../../../lib/api";
+import { apiGet, apiPost } from "../../../lib/api";
 import GridLadder from "./GridLadder";
 
 export default function SimulatorPanel({ strategyId }) {
