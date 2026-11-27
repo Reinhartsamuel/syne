@@ -174,25 +174,32 @@ body {
 
 
 
+/* Navbar shell: brand colours + spacing only.
+   Positioning/layout live in the Tailwind classes on <nav> — this rule is
+   unlayered so it would silently beat any Tailwind utility declared here
+   (that is how `fixed` used to lose against `position: sticky`). */
 .nav-customs {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 24px;
   background: #15211A;
   color: #fff;
-  gap: 12px;
-  position: sticky;
-  top: 0;
-  width: 100%;
+  padding: 12px 24px;
+  /* Safety net: a wide nav row can never drag the whole document sideways. */
+  overflow-x: clip;
 }
 
-@media screen and (max-width: 768px) {
+/* Below the desktop-menu breakpoint (min-width: 1440px) the nav drops to the
+   hamburger and its inner row carries the padding, so keep it edge-to-edge for
+   a full-bleed dropdown. */
+@media screen and (max-width: 1439px) {
   .nav-customs {
     padding: 0;
-    flex-direction: column;
-    gap: 0;
   }
+}
+
+/* `clip` rather than `hidden`: it does not create a scroll container, so the
+   sticky navbar and the fixed bottom nav keep working. */
+html,
+body {
+  overflow-x: clip;
 }
 
 .min-h-content {

@@ -4,10 +4,16 @@ import { useEffect, useState } from 'react';
 import { apiGet } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
+// The signed-in menu has 11 links; on one line the whole nav row (logo + links
+// + credits/logout) needs ~1381px. Below that we fall back to the hamburger
+// menu, otherwise the row overflows the full-width nav and drags the whole page
+// sideways. Keep the `min-[1440px]:` prefix on the menu / right section /
+// hamburger / dropdown in sync with the `.nav-customs` padding media query in
+// global.css.
 export default function Topbar() {
   const { token, loading: authLoading, logout, user } = useAuth();
   const email = user?.email || '';
-  
+
   const [credits, setCredits] = useState(null); // null => loading; number => loaded
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -43,17 +49,17 @@ export default function Topbar() {
   // We can render a placeholder for the right-side menu until auth is checked.
 
   return (
-    <nav className="nav-customs fixed top-0 left-0 w-full z-50 bg-[#0b0b0b]/95 backdrop-blur-md text-gray-200 border-b border-gray-800">
-      <div className="flex justify-between items-center px-4 py-3 mx-auto w-full">
+    <nav className="nav-customs sticky top-0 z-50 w-full bg-[#0b0b0b]/95 backdrop-blur-md text-gray-200 border-b border-gray-800">
+      <div className="mx-auto flex w-full min-w-0 items-center justify-between gap-4 px-4 py-3">
         {/* Logo */}
-        <a href="/" className="flex gap-2 items-center">
-          <img src="/images/logo.png" alt="Logo" className="w-auto h-9" />
+        <a href="/" className="flex shrink-0 items-center gap-2">
+          <img src="/images/logo.png" alt="Logo" className="h-9 w-auto shrink-0" />
         </a>
 
         {/* Desktop Menu */}
-        <div className="hidden gap-6 items-center text-sm md:flex">
+        <div className="hidden items-center gap-5 whitespace-nowrap text-sm min-[1440px]:flex">
           <a href="/" className="transition hover:text-green-400">Home</a>
-          
+
           {authLoading ? (
             // Loading skeleton for menu items
             <div className="animate-pulse flex gap-6">
@@ -84,7 +90,7 @@ export default function Topbar() {
         </div>
 
         {/* Right Section (Desktop) */}
-        <div className="hidden gap-3 items-center md:flex">
+        <div className="hidden shrink-0 items-center gap-3 whitespace-nowrap min-[1440px]:flex">
           {authLoading ? (
              <div className="h-8 w-20 bg-gray-800 rounded animate-pulse"></div>
           ) : !token ? (
@@ -104,8 +110,10 @@ export default function Topbar() {
 
         {/* Hamburger Icon (Mobile) */}
         <button
-          className="flex items-center md:hidden focus:outline-none me-6"
+          className="flex shrink-0 items-center focus:outline-none me-6 min-[1440px]:hidden"
           onClick={() => setMenuOpen(!menuOpen)}
+          aria-expanded={menuOpen}
+          aria-label="Toggle navigation menu"
         >
           <div className="space-y-1.5">
             <span
@@ -129,13 +137,15 @@ export default function Topbar() {
 
       {/* Mobile Dropdown Menu */}
       <div
-        className={`md:hidden bg-[#0f0f0f] border-t border-gray-800 transition-all duration-300 overflow-hidden w-full ${
-          menuOpen ? 'max-h-[500px] opacity-100' : 'max-h-0 opacity-0'
+        className={`w-full border-t border-gray-800 bg-[#0f0f0f] transition-all duration-300 min-[1440px]:hidden ${
+          menuOpen
+            ? 'max-h-[calc(100dvh-5rem)] opacity-100 overflow-y-auto'
+            : 'max-h-0 opacity-0 overflow-hidden'
         }`}
       >
         <div className="flex flex-col px-6 py-4 space-y-3 text-sm">
           <a href="/" onClick={() => setMenuOpen(false)}>Home</a>
-          
+
           {!token ? (
             <>
               <a href="/dashboard/pricing" onClick={() => setMenuOpen(false)}>Pricing</a>
